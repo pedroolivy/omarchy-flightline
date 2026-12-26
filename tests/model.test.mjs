@@ -384,6 +384,21 @@ test("the whole globe in view keeps the circle at its centre live", () => {
   assert.equal(M.planFetch({ ...s, lastQuery: { ...ASP, radiusNm: 250 } }).atMs, 104000, "another place is asked for at once")
 })
 
+test("the widest circle has the same room to pan as a smaller one", () => {
+  // Following a jet moves the view every few seconds; each move must not cost a request.
+  for (const radiusNm of [100, 217, 250, 5404]) {
+    const query = M.feedQuery("region", { ...LHR, radiusNm }, ASP, 100)
+    const s = { nowMs: 100000, mode: "region", viewRadiusNm: radiusNm, cadenceMs: 15000, health: healthy(), hostLastMs: {},
+                lastQuery: query, lastSuccessMs: 95000, lastAttemptMs: 90000 }
+    const panned = nm => {
+      const at = M.destination(LHR.lat, LHR.lon, 90, nm * M.NM_KM)
+      return M.planFetch({ ...s, query: M.feedQuery("region", { ...at, radiusNm }, ASP, 100) }).atMs
+    }
+    assert.equal(panned(10), 110000, `a view of ${radiusNm} NM moved by 10 NM waits for the cadence`)
+    assert.equal(panned(60), 100000, `a view of ${radiusNm} NM moved by 60 NM is asked for at once`)
+  }
+})
+
 test("cadence and jitter", () => {
   assert.equal(M.cadenceMs("home", 0), 54000)
   assert.equal(M.cadenceMs("home", 1), 66000)
