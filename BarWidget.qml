@@ -75,11 +75,13 @@ BarWidget {
     return null
   }
 
-  // Same look as Omarchy's own bar icons: one icon slot for the plane, a second
-  // one (a third for a long squawk) while it carries a count or an emergency.
+  // Same look as Omarchy's own bar icons: the plane in the icon slot, with the
+  // count or the emergency as its label. A vertical bar has no room for a label.
   readonly property string planeIcon: "󰀝"
-  readonly property string badge: alert ? (alert.row.sq || "SOS") : (count > 0 ? String(count) : "")
-  readonly property string label: planeIcon + (badge !== "" ? " " + badge : "")
+  readonly property string badge: vertical ? "" : (alert ? (alert.row.sq || "SOS") : (count > 0 ? String(count) : ""))
+  // Omarchy 4.0 has no labelText: there the badge shares the icon's text, which
+  // it draws at full size, in a second icon slot (a third for a long squawk).
+  readonly property bool hasLabelText: "labelText" in button
 
   function routeText(cs) {
     var r = cs && service && service.routes.hasOwnProperty(cs) ? service.routes[cs] : null
@@ -128,8 +130,9 @@ BarWidget {
     id: button
     anchors.fill: parent
     bar: root.bar
-    text: root.vertical || root.badge === "" ? root.planeIcon : root.label
-    slotSize: Style.bar.iconSlot * (root.vertical || root.badge === "" ? 1 : (root.badge.length <= 3 ? 2 : 3))
+    text: root.hasLabelText || root.badge === "" ? root.planeIcon : root.planeIcon + " " + root.badge
+    slotSize: Style.bar.iconSlot * (root.hasLabelText || root.badge === "" ? 1 : (root.badge.length <= 3 ? 2 : 3))
+    Component.onCompleted: if (root.hasLabelText) button.labelText = Qt.binding(function() { return root.badge })
     active: root.alert !== null
     tooltipText: root.opened ? "" : root.tooltip
     onPressed: function(b) {
