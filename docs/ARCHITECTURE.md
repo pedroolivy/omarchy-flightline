@@ -209,6 +209,11 @@ preferred source; v0.1's `dataSource` key is ignored because v0.1 saved
 signal for third-party plugins); never poll world mode while the panel is
 closed.
 
+Home is the widget's own setting, else Omarchy's weather location (geocoded
+when it is only a name), else an IP lookup at wttr.in. The shell often starts
+before the network is up, so while there is no home a failed lookup is retried
+with the same backoff (5 s → 120 s, jitter), the geocoding before the IP lookup.
+
 ## Service API (what Panel/BarWidget/GlobeView may use)
 
 Properties: `home {name, lat, lon, source, accuracyM}`, `hasHome`, `units`,

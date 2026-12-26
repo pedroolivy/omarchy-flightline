@@ -98,7 +98,7 @@ Item {
   property var omarchyLocation: ({ name: "", lat: NaN, lon: NaN })
   property var omarchyGeocoded: null   // coordinates for a name-only weather location
   property var ipLocation: null
-  property bool ipLookupFailed: false
+  property int locationFailures: 0       // failed IP lookups in a row while there is no home
 
   function resolveHome() {
     var lat = Model.numberOr(setting("homeLat", NaN), NaN)
@@ -129,18 +129,40 @@ Item {
   }
 
   onOmarchyLocationChanged: {
+    geocodeOmarchyName()
+    Qt.callLater(ensureFallbackLocation)
+  }
+
+  // Looks up a weather location that is only a name; false when there is none to look up.
+  function geocodeOmarchyName() {
     var o = omarchyLocation
-    if (o.name && !Model.isValidLatLon(o.lat, o.lon)
-        && !(omarchyGeocoded && omarchyGeocoded.query === o.name) && !nameGeocodeProc.running) {
+    if (!o.name || Model.isValidLatLon(o.lat, o.lon)
+        || (omarchyGeocoded && omarchyGeocoded.query === o.name)) return false
+    if (!nameGeocodeProc.running) {
       nameGeocodeProc.query = o.name
       nameGeocodeProc.command = curlArgs(geocodeUrl(o.name, 1), 8)
       nameGeocodeProc.running = true
     }
-    Qt.callLater(ensureFallbackLocation)
+    return true
+  }
+
+  function lookUpHome() {
+    if (!hasHome && !geocodeOmarchyName()) ensureFallbackLocation()
+  }
+
+  // The shell often starts before the network is up, so a failed lookup is
+  // tried again until there is a home.
+  Timer {
+    id: locationRetryTimer
+    onTriggered: root.lookUpHome()
+  }
+  onHasHomeChanged: {
+    locationFailures = 0
+    locationRetryTimer.stop()
   }
 
   function ensureFallbackLocation() {
-    if (hasHome || ipLookupFailed || ipProc.running) return
+    if (hasHome || ipProc.running || locationRetryTimer.running) return
     // Same service Omarchy's weather panel uses for its auto-detect.
     ipProc.command = curlArgs("https://wttr.in/?format=j1", 15)
     ipProc.running = true
@@ -155,8 +177,7 @@ Item {
         var rows = Model.parseGeocoding(text)
         if (rows.length > 0)
           root.omarchyGeocoded = { query: nameGeocodeProc.query, lat: rows[0].lat, lon: rows[0].lon }
-        else
-          Qt.callLater(root.ensureFallbackLocation)
+        Qt.callLater(root.ensureFallbackLocation)
       }
     }
   }
@@ -168,7 +189,11 @@ Item {
       onStreamFinished: {
         var area = Model.parseWttrArea(text)
         if (area) root.ipLocation = area
-        else root.ipLookupFailed = true
+        else if (!root.hasHome) {
+          root.locationFailures++
+          locationRetryTimer.interval = Model.backoffMs(root.locationFailures, Math.random())
+          locationRetryTimer.start()
+        }
       }
     }
   }
@@ -201,7 +226,7 @@ Item {
 
   function clearHome() {
     saveHome("", NaN, NaN, "", 0)
-    if (!Model.isValidLatLon(omarchyLocation.lat, omarchyLocation.lon)) Qt.callLater(ensureFallbackLocation)
+    Qt.callLater(lookUpHome)
   }
 
   // ------------------------------------------------------------ place search
