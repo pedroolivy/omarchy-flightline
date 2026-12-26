@@ -169,6 +169,7 @@ function slerpLonLat(lat1, lon1, lat2, lon2, t) {
 var SOURCES = ["adsb.lol", "adsb.fi"]
 var SOURCE_HOSTS = { "adsb.lol": "api.adsb.lol", "adsb.fi": "opendata.adsb.fi" }
 var REGION_MIN_NM = 50
+var REGION_MARGIN = 1.15             // asked for / in view: room to pan before the next request
 
 function feedUrl(source, lat, lon, radiusNm) {
   var la = clamp(lat, -90, 90).toFixed(4)
@@ -442,7 +443,7 @@ function feedQuery(mode, view, home, nearbyRadiusNm) {
     var lon = view && finite(view.lon) ? wrapLon(view.lon) : NaN
     if (view && isValidLatLon(view.lat, lon) && finite(view.radiusNm))
       return { lat: view.lat, lon: lon,
-               radiusNm: Math.round(clamp(view.radiusNm * 1.15, REGION_MIN_NM, MAX_RADIUS_NM)) }
+               radiusNm: Math.round(clamp(view.radiusNm * REGION_MARGIN, REGION_MIN_NM, MAX_RADIUS_NM)) }
     // Opened but not settled yet: start with the air around home.
     return hasHome ? { lat: home.lat, lon: home.lon, radiusNm: MAX_RADIUS_NM } : null
   }
@@ -508,7 +509,7 @@ function planFetch(s) {
   if (!s || !s.query) return null
   var pick = chooseSource(s.health, s.nowMs, s.preferred)
   var q = s.query
-  var need = s.mode === "region" && finite(s.viewRadiusNm) ? Math.min(q.radiusNm, s.viewRadiusNm) : q.radiusNm
+  var need = s.mode === "region" && finite(s.viewRadiusNm) ? Math.min(q.radiusNm / REGION_MARGIN, s.viewRadiusNm) : q.radiusNm
   var last = s.lastQuery
   var covered = !!last && queryCovers(last.lat, last.lon, last.radiusNm, q.lat, q.lon, need)
   var due = s.force || !covered ? stampMs(s.lastAttemptMs, s.nowMs, 0) + FEED_GAP_MS
