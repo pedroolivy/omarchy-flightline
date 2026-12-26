@@ -1,7 +1,8 @@
 #!/bin/sh
 # The curl that tests/service/run.sh puts first in PATH: it never opens a
-# connection. The location services answer once $TEST_DIR/online exists; any
-# other host, and every host before that, fails like a name lookup offline.
+# connection. The services below answer once $TEST_DIR/online exists, with the
+# HTTP status in that file (empty: 200); any other host, and every host before
+# that, fails like a name lookup offline.
 for url; do :; done                           # the URL is the last argument
 answer=
 case $url in
@@ -9,10 +10,22 @@ case $url in
     answer='{"nearest_area": [{"latitude": "1.5", "longitude": "2.5", "areaName": [{"value": "Area"}]}]}' ;;
   https://geocoding-api.open-meteo.com/*)
     answer='{"results": [{"name": "Town", "latitude": 3.5, "longitude": 4.5}]}' ;;
+  https://opendata.adsb.fi/api/v2/callsign/*)
+    answer='{"ac": []}' ;;
+  https://api.adsbdb.com/v0/airline/*)
+    answer='{"response": []}' ;;
 esac
 if [ -n "$answer" ] && [ -e "$TEST_DIR/online" ]; then
-  echo "answered $url" >> "$TEST_DIR/curl.log"
-  echo "$answer"
+  code=$(cat "$TEST_DIR/online")
+  code=${code:-200}
+  echo "answered $code $url" >> "$TEST_DIR/curl.log"
+  # With --fail an HTTP error fails the run; without it (Service.curlArgs
+  # withStatus) the status goes to stderr.
+  case " $* " in
+    *" --fail "*) [ "$code" = 200 ] || { echo "curl: (22) The requested URL returned error: $code" >&2; exit 22; } ;;
+    *) printf '%s' "$code" >&2 ;;
+  esac
+  [ "$code" != 200 ] || echo "$answer"
   exit 0
 fi
 echo "refused $url" >> "$TEST_DIR/curl.log"
