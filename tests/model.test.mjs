@@ -632,6 +632,19 @@ test("a clock that steps back during a quota wait does not hold the feed", () =>
   assert.equal(pick(set - 2 * hour, both).atMs, set - 2 * hour, "also when both sources wait")
 })
 
+test("the footer says how far the traffic is live once the view reaches past it", () => {
+  const answer = { ...LHR, radiusNm: 250 }
+  const note = (visibleNm, at = LHR, units = "metric") => M.liveNote(answer, at.lat, at.lon, visibleNm, units)
+  assert.equal(note(120), "", "all in sight is live")
+  assert.equal(note(250.3), "", "the home view, give or take a pixel")
+  assert.equal(note(400), "live within 463 km of the centre")
+  assert.equal(note(5404, LHR, "aviation"), "live within 250 nm of the centre")
+  assert.equal(note(5404, LHR, "imperial"), "live within 288 mi of the centre")
+  assert.equal(note(5404, { lat: 51.6, lon: -0.3 }), "live within 463 km of the centre", "moved a little")
+  assert.equal(note(5404, ASP), "", "the answer for this place is still to come")
+  assert.equal(M.liveNote(null, LHR.lat, LHR.lon, 5404, "metric"), "", "no answer yet")
+})
+
 // ------------------------------------------------------ summary and meta
 
 const summaryLine = JSON.stringify({
