@@ -10,11 +10,13 @@
 
 ![Flightline: live air traffic on a GPU globe](preview.webp)
 
-The whole world's air traffic on a GPU globe, right in the Omarchy bar.
+Live air traffic around you on a GPU globe, right in the Omarchy bar.
 
 A small plane in the bar counts the aircraft flying near you. Click it and a
 globe opens in your theme's colours with every aircraft the community
-receivers hear, around 9,000 at once.
+receivers hear around you. Turn the globe to see another place: the traffic is
+live up to 250 nautical miles (463 km) from the centre of the view, the most
+that the free feeds answer.
 
 ## Features
 
@@ -61,7 +63,7 @@ This removes the plugin and its bar entry. The only other files live in
 | `/` | Find a city or a flight |
 | `F` | Follow the selected aircraft |
 | `N` / `E` | Next aircraft / next emergency |
-| `C` / `W` | Your location / the whole world |
+| `C` | Your location |
 | `1` / `2` | Globe / Look up |
 | `Esc` | Stop following → deselect → close |
 
@@ -79,23 +81,23 @@ omarchy bar set io.github.pedroolivy.flightline units aviation
 |-----|---------|---------|
 | `nearbyRadiusNm` | `100` | Radius of the bar count, in nautical miles (5–250) |
 | `units` | `auto` | `metric`, `imperial`, `aviation` or `auto` |
-| `feedSource` | `adsb.lol` | `adsb.lol` or `adsb.fi`; the other takes over on failure |
-| `wideQueries` | `true` | Let adsb.lol answer circles wider than its documented 250 nm (needed for the world view) |
+| `feedSource` | `auto` | `adsb.lol` or `adsb.fi` for everything, or `auto`: adsb.fi for the bar, which polls all day, and adsb.lol for the open panel, which hears more aircraft in some regions but answers only 500 requests a day. The other source takes over on failure |
 | `showLabels`, `showGraticule`, `showNight`, `showLights`, `showRelief`, `showTrails`, `showStars` | `true` | Globe layers |
 
-Scripting: `omarchy-shell flightline status | track <flight> | view <lat,lon,nm> | world | snapshot`.
+Scripting: `omarchy-shell flightline status | track <flight> | view <lat,lon,nm> | snapshot`.
 
 ## Data and privacy
 
 Positions come from community ADS-B networks ([adsb.lol](https://adsb.lol)
 and [adsb.fi](https://adsb.fi)), so coverage is thin in some regions. In the
-table, "the feed" is whichever of the two carries the traffic at that moment.
+table, "the feed" is adsb.fi while the panel is closed and adsb.lol while it is
+open, unless you set `feedSource`. When one of the two fails, the other one gets
+the same requests.
 
 | Service | What it gets | When |
 |---------|--------------|------|
 | The feed | Your home location, to 4 decimals (about 11 m), and the bar radius | About once a minute while the panel is closed |
-| The feed | The centre and radius of the view. The view starts at your home, and Look up always asks around your home | About every 15 seconds while the panel is open, and when you move the globe |
-| The feed | A circle around the whole Earth, the same for everyone. When adsb.fi carries the feed or `wideQueries` is `false`, the centre of the view instead | About once a minute in the world view |
+| The feed | The centre of the view and its radius, 250 nautical miles at most. The view starts at your home, and Look up always asks around your home | About every 15 seconds while the panel is open, and when you move the globe |
 | adsb.fi | The callsign, registration or hex | When you search for a flight |
 | [adsbdb](https://www.adsbdb.com) | The callsigns of the aircraft you select and of the closest three in the panel's list, for their routes. The airline code of a flight number such as LA 3054 | While the panel is open |
 | [Open-Meteo](https://open-meteo.com) | The text in the search box, also when it is a flight | While you type |

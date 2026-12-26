@@ -17,7 +17,7 @@ import QtQuick
 // one item and every layer shares the texture swap above.
 //
 // Zoom moods follow `spritePx`, which the view already scales with zoom: at
-// world zoom (~2.6 px) dots with a glow and short tails that read as flow; once
+// globe zoom (~2.6 px) dots with a glow and short tails that read as flow; once
 // glyphs appear (4-5 px) shadows fade in; tails stay ~10-35 px on screen.
 ShaderEffect {
   id: root
@@ -57,18 +57,18 @@ ShaderEffect {
   // Tail length on screen of a 450 kt jet, px, from behind its sprite; slower
   // aircraft draw shorter ones.
   property real trailPx: 4 * spritePx
-  // Flight time that takes at this zoom (s); ~8 min at world zoom, seconds when deep.
+  // Flight time that takes at this zoom (s); ~8 min at globe zoom, seconds when deep.
   property real trailSeconds: Math.max(1, Math.min(900, trailPx / Math.max(1, radius) / (450 * 1.852 / 3600 / 6371)))
   property real trailWidth: Math.max(0.6, Math.min(1.5, 0.18 * spritePx))   // half-width at the head, px
-  // Share of the aircraft colour; dark ink weighs more. At world zoom thousands
-  // of tails overlap in the corridors, so there they are fainter: flow, not a
+  // Share of the aircraft colour; dark ink weighs more. At globe zoom the
+  // tails overlap in busy air, so there they are fainter: flow, not a
   // white-out that hides the dots and the city names.
   property real trailStrength: (lightBackdrop ? 0.55 : 0.7) * (0.4 + 0.6 * smoothstep(3.0, 5.0, spritePx))
   // Shadows appear with the glyphs (dots cast none) and fall up to shadowPx
   // away at FL400.
   property real shadowStrength: smoothstep(4.0, 5.5, spritePx)
   property real shadowPx: 1.3 * spritePx
-  property real glow: lightBackdrop ? 0.6 : 1   // 0..1, the tint around dots at world zoom
+  property real glow: lightBackdrop ? 0.6 : 1   // 0..1, the tint around dots at globe zoom
   // 1 adds the glow as light instead of tinting. Off by default: added light
   // has no ceiling, and the dense cores (the US, Europe) turn into a white
   // plateau that hides the dots and the city names over them.

@@ -76,8 +76,8 @@ The star-field hash is "Hash without Sine" by David Hoskins
 
 | Service | Used for | Terms |
 |---------|----------|-------|
-| [adsb.lol](https://adsb.lol) | aircraft positions (primary), including circles wider than its documented 250 NM | API and data under the [Open Database License (ODbL) 1.0](https://opendatacommons.org/licenses/odbl/1-0/) |
-| [adsb.fi](https://adsb.fi) open data | aircraft positions (fallback), flight search | personal, non-commercial use only; adsb.fi must be cited with a link to its home page (this line and the README credits) |
+| [adsb.lol](https://adsb.lol) | aircraft positions for the open panel, and for the bar when adsb.fi fails | API and data under the [Open Database License (ODbL) 1.0](https://opendatacommons.org/licenses/odbl/1-0/) |
+| [adsb.fi](https://adsb.fi) open data | aircraft positions for the bar, and for the open panel when adsb.lol fails; flight search | personal, non-commercial use only; adsb.fi must be cited with a link to its home page (this line and the README credits) |
 | [adsbdb](https://www.adsbdb.com) | routes, airline codes | the flight route data is the work of David Taylor, Edinburgh and Jim Mason, Glasgow, and may not be copied, published or incorporated into other databases without permission: Flightline displays it and keeps it in memory only |
 | [Open-Meteo](https://open-meteo.com) geocoding | city search | free for non-commercial use, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); location data based on GeoNames |
 | [wttr.in](https://wttr.in) | IP-based location estimate | asked only while no location is known; the request shows wttr.in your IP address. Omarchy's weather panel asks <https://geo.omarchy.org/> first, and uses wttr.in's IP lookup only when that fails |

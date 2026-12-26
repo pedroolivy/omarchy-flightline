@@ -12,8 +12,8 @@ why); the formats, properties and budgets it set for v2.1 are folded in here.
    Dragging/zooming: full refresh rate with < 1 ms CPU per frame. The shell's
    GUI thread (shared with the bar) never parses large JSON and never runs
    per-aircraft JavaScript per frame.
-2. **Many aircraft.** Up to 10,240 aircraft drawn at once (the whole world is
-   ~9.5k), smoothly dead-reckoned on the GPU between feed updates.
+2. **Many aircraft.** Up to 10,240 aircraft drawn at once, smoothly
+   dead-reckoned on the GPU between feed updates.
 3. **Beautiful and Omarchy-native.** Cartographer-grade and quiet: depth
    comes from light (relief, sea-floor depth, sunlight, atmosphere), never
    from decoration, and nothing moves unless the user acts or data arrives.
@@ -108,8 +108,7 @@ clusters do not merge into smudges.
 Dead reckoning (shader and JS must agree): position at time `t` (seconds since
 `epochMs`) = great-circle destination from (lat, lon) along `track` for
 `gs · 1.852 / 3600 · max(0, min(t − t_obs, maxAge))` km, Earth radius
-6371 km. `maxAge` = 90 s for live data and 120 s for world answers (they come
-every 60 s and take a while to download); fade out from 70 % of maxAge.
+6371 km. `maxAge` = 90 s; fade out from 70 % of maxAge.
 
 ## Meta — `meta.json`
 
@@ -117,7 +116,7 @@ Index-aligned with the PPM (`k`). Parsed lazily by the GUI thread only when
 needed (hover, click, labels, cards), at most once per revision.
 
 ```json
-{"rev": 12, "epochMs": 1791058514001, "n": 9481,
+{"rev": 12, "epochMs": 1791058514001, "n": 981,
  "hex": ["4d2453", ...], "cs": ["WZZ239", ...], "ty": ["A21N", ...], "rg": ["9H-WBI", ...],
  "op": ["", ...], "lat": [50.2927, ...], "lon": [8.0567, ...], "alt": [18400, ...],
  "gs": [368.6, ...], "trk": [318.96, ...], "t": [297.9, ...], "vr": [-2048, ...],
@@ -139,8 +138,8 @@ One line of JSON, small (< 8 KB), parsed by `Service.qml` on every update:
 
 ```json
 {"ok": true, "rev": 12, "source": "adsb.lol", "epochMs": 1791058514001, "fetchedMs": 1791058814001,
- "n": 9481, "airborne": 8700, "dropped": 0,
- "query": {"lat": 0, "lon": 0, "radiusNm": 10800},
+ "n": 981, "airborne": 870, "dropped": 0,
+ "query": {"lat": 51.47, "lon": -0.45, "radiusNm": 250},
  "home": {"lat": 51.47, "lon": -0.45, "radiusNm": 100, "count": 4,
           "nearest": [{"i": 812, "hex": "406b90", "cs": "BAW117", "ty": "B77W", "rg": "G-STBA", "op": "",
                        "lat": 51.6, "lon": -0.1, "alt": 40000, "gs": 455, "trk": 41, "vr": 0,
@@ -177,44 +176,59 @@ refused and records past the first 50,000 are dropped unread.
 
 If the feed holds more than `capacity` aircraft, ground traffic goes first
 (farthest from the query centre first), then airborne aircraft by the same
-rule. In world mode Service sends the view centre in `--query` with the
-10,800 NM radius (it covers the Earth from any centre), so what overflows is
-far from what the user looks at. Python 3 standard library only (no numpy).
+rule. Python 3 standard library only (no numpy).
 Must handle the adsb.lol / adsb.fi v2/v3 shape (`{"ac": [...], "now": ms}`),
 5 MB inputs in well under 0.5 s, and never crash on garbage (exit 2 with
 `ok: false`).
 
 ## Feed scheduling — `Service.qml`
 
-Sources: **adsb.lol** primary (`https://api.adsb.lol/v2/point/{lat}/{lon}/{radiusNm}`,
-accepts large radii in practice), **adsb.fi** fallback
-(`https://opendata.adsb.fi/api/v3/lat/{lat}/lon/{lon}/dist/{nm}`, **never > 250**,
-4xx count against its limit). `User-Agent: Flightline/<version> (+https://github.com/pedroolivy/omarchy-flightline)`.
+Both sources refuse a circle wider than 250 NM (`Model.MAX_RADIUS_NM`), so no
+query is ever wider.
 
-| Mode | When | Query | Cadence |
-|------|------|-------|---------|
-| home | panel closed | home, `nearbyRadiusNm` | 60 s ± 10 % jitter |
-| region | panel open, visible radius ≤ 1500 NM | view centre, `clamp(visible · 1.15, 50, 3000)` NM | 15 s ± 10 %, and on view settle if not covered |
-| world | panel open, visible radius > 1500 NM | (0, 0, 10800) | 60 s ± 10 %; reuse while < 60 s old |
+| Source | URL | Limits |
+|--------|-----|--------|
+| **adsb.lol** | `https://api.adsb.lol/v2/point/{lat}/{lon}/{nm}` | 500 requests a day per IP address without a key; then HTTP 429 with a `Retry-After` of up to many hours |
+| **adsb.fi** | `https://opendata.adsb.fi/api/v3/lat/{lat}/lon/{lon}/dist/{nm}` | 1 request a second, 4xx count against it; no daily quota |
+
+`User-Agent: Flightline/<version> (+https://github.com/pedroolivy/omarchy-flightline)`.
+
+| Mode | When | Query | Cadence | First source (`feedSource` = `auto`) |
+|------|------|-------|---------|--------------|
+| home | panel closed | home, `nearbyRadiusNm` | 60 s ± 10 % jitter | adsb.fi: 1,440 requests a day would spend adsb.lol's quota in 8.3 hours |
+| region | panel open | view centre, `clamp(visible · 1.15, 50, 250)` NM | 15 s ± 10 %, and on view settle if not covered | adsb.lol: it hears more aircraft in some regions |
+
+An answer covers the view when it reaches all of it. Of a view wider than
+217 NM (250 / 1.15) it only has to reach the 217 NM around the centre, so a
+short pan does not cost a request there either. While the view shows more than
+the live circle, the globe draws the circle's outline and the panel's footer
+says how far from the centre the traffic is live (`Model.liveNote`).
 
 One request in flight at a time; ≥ 10 s between feed requests whatever
 triggers them (adsb.lol 429s bursts; 10–15 s spacing was clean in testing);
 ≥ 3 s between requests to the same feed host, flight search included (it
-also waits out adsb.fi's backoff); adsbdb lookups ≥ 1.1 s apart. On HTTP 429
-or network error back off exponentially (5 s → 120 s, jitter) and after 3
-consecutive lol failures use adsb.fi (centre only, radius ≤ 250) until lol
-recovers. A failure of `flightline-feed` itself (crash, missing python3) is
+also waits out adsb.fi's backoff, or gives up when that is longer than 120 s);
+adsbdb lookups ≥ 1.1 s apart. On HTTP 429
+or network error back off exponentially (5 s → 120 s, jitter), and after 3
+consecutive failures of the first source use the other one until the first
+recovers. A 429 whose `Retry-After` is a whole number of seconds waits that
+long instead (24 h at most, never less than the backoff). When that wait is
+longer than 120 s, the next request already goes to the other source, and the
+panel shows no error while that one works. A source's health is one value,
+`{failures, retryAtMs, waitMs}`, made only by `Model.sourceOk` and
+`Model.sourceFailed`. A failure of `flightline-feed` itself (crash, missing python3) is
 reported as the helper's, backs off the same way, and is never counted
 against the source. When the wall clock steps back (NTP correcting a fast
 hardware clock), times recorded before the step count as long past, so the
 next feed request may come early once but never waits for the clock to catch
-up. Settings: `feedSource` (`adsb.lol` | `adsb.fi`, the
-preferred source; v0.1's `dataSource` key is ignored because v0.1 saved
-`adsb.fi` on every entry) and `wideQueries` (`false` holds adsb.lol to
-250 NM too). Every on/off setting takes a boolean or the string "true" or
+up. For a source's wait that means a `retryAtMs` more than its own `waitMs`
+ahead. Setting: `feedSource` (`auto` | `adsb.lol` | `adsb.fi`; an explicit
+source is asked first in both modes, see `Model.preferredSource`; v0.1's
+`dataSource` key is ignored because v0.1 saved `adsb.fi` on every entry).
+Every on/off setting takes a boolean or the string "true" or
 "false", which is what `omarchy bar set` stores without `--json`. Polling
 does not pause while the screen is locked (no cheap signal for third-party
-plugins); never poll world mode while the panel is closed.
+plugins).
 
 Home is the widget's own setting, else Omarchy's weather location (geocoded
 when it is only a name), else an IP lookup at wttr.in. The shell often starts
@@ -227,24 +241,24 @@ then): a saved home is in them, and it needs no lookup.
 ## Service API (what Panel/BarWidget/GlobeView may use)
 
 Properties: `home {name, lat, lon, source, accuracyM}`, `hasHome`, `units`,
-`nearbyRadiusNm`, `feedSource`, `wideQueries`, `panelOpen` (true while any
+`nearbyRadiusNm`, `feedSource`, `panelOpen` (true while any
 panel reported itself open through `setPanelOpen`), `status` (idle|loading|ok|error),
-`errorText`, `activeSource`, `mode` (home|region|world), `trafficPath` (file
+`errorText`, `activeSource`, `mode` (home|region), `trafficPath` (file
 URL of traffic.ppm), `trafficRev` (int, bumps when a new PPM is in place),
 `trafficCount`, `epochMs`, `maxGs`, `summary` (last summary object),
 `nearbyCount` (-1 unknown), `nearbyMs` (when nearbyCount was last true; the
 bar tooltip dates a count older than 5 min), `nearest` (array from summary.home.nearest),
 `nearestAny` (summary.home.nearestAny of the last answer, `[]` unless its
 home circle was empty),
-`airborneCount`, `worldCount` (airborne total of the last world fetch, -1 if
-none), `emergencies`, `lastUpdateMs`, `lastQuery {lat, lon, radiusNm}`,
+`airborneCount`, `emergencies`, `lastUpdateMs`, `lastQuery {lat, lon, radiusNm}`,
 `routes` (callsign → route|null), `placeSuggestions`, `searchingPlaces`,
 `flightResults`, `flightStatus` (""|searching|found|notfound), `flightError`
 (the sentence to show instead of "not in the air" when a lookup of this search
-got no answer: no network, HTTP 429, 5xx; else ""), `flightQuery`, `locating`,
+got no answer: no network, HTTP 429, 5xx, or adsb.fi is sitting out a long
+`Retry-After`; else ""), `flightQuery`, `locating`,
 `locateError`, `timeZone`, `version`, `settings` (the widget's `shell.json`
 entry, `null` until the widget sets it), and two that `omarchy-shell flightline status` reports: `sourceHealth`
-(source → `{failures, retryAtMs}`) and `feedLog` (the last 12 feed requests,
+(source → `{failures, retryAtMs, waitMs}`) and `feedLog` (the last 12 feed requests,
 `{atMs, source, mode, nm, ok, code, ms, n, error}`, never a centre).
 
 The UI writes two of these properties: BarWidget sets `settings`, and Panel
@@ -390,9 +404,9 @@ accent → foreground), `selectedColor`, `emergencyColor`, `haloColor`,
 `shadowColor`. v2.1 layers: `showTrails`, `showShadows`, `trailPx`
 (4 × spritePx: tail of a 450 kt jet), `trailSeconds` (flight time that
 covers, from the zoom, 1..900 s), `trailWidth`, `trailStrength` (fainter at
-world zoom, where thousands overlap), `shadowStrength` (fades in with the
+globe zoom, where they overlap), `shadowStrength` (fades in with the
 glyphs, 4 → 5.5 px), `shadowPx` (offset at FL400; 15 % of it on the ground),
-`glow` (0..1, a tint around the world-zoom dots on every theme, weaker on
+`glow` (0..1, a tint around the globe-zoom dots on every theme, weaker on
 light ones; `lightBackdrop` from the halo's luminance) and `glowAdditive` (0;
 1 adds the glow as light, which has no ceiling: over the US and Europe it
 turns into a white plateau that hides the dots and the city names).
@@ -469,7 +483,8 @@ twilight, night). Properties: `showBodies`, `bodies` (read-only result),
 
 Measured in October 2026, offscreen on the real GPU (Ryzen 7 8700G, Radeon 780M
 shared with the desktop, Mesa radeonsi, OpenGL RHI), against v2.0.1 in
-interleaved runs, with the world answer of 9,316 aircraft. A row marked
+interleaved runs, with a saved answer of 9,316 aircraft all over the Earth as
+the load, many times what one 250 NM circle holds. A row marked
 **one-off** was measured once, with a tool that is not in this repository, and
 no run count or spread is recorded. v2.0 is not in this repository either: its
 oldest tag is v2.1.0.
@@ -477,16 +492,16 @@ oldest tag is v2.1.0.
 | Situation | Budget | v2.1 measured (v2.0) |
 |-----------|--------|----------------------|
 | Panel closed | 0 frames; ≤ 1 request/min | the closed panel draws nothing, by design. One-off, in a stub shell: 1 frame in 10 s for v2.1 and for v2.0, drawn by the stub's own window |
-| Open, world view, mouse still | ≤ 1 frame / 10 s | 0 frames in 10 s, clock 30 s (0) |
+| Open, whole globe in view, mouse still | ≤ 1 frame / 10 s | 0 frames in 10 s, clock 30 s (0) |
 | Open, region view, mouse still | ≤ 1 frame / s plus feed updates | 2 frames in 6 s at 400 NM, clock 3.1 s (2) |
 | GPU per frame, 3440 × 1440, globe at GlobeView's fit radius | ≤ 1.35 × v2.0 | one-off: 2.26 ms vs 4.68 ms (0.48 ×) |
 | GPU per frame, 3440 × 1440, region view at 250 NM, every aircraft with shadows and trails | ≤ 1.35 × v2.0 | one-off: 5.34 ms vs 4.36 ms (1.22 ×) |
 | The same at 60 NM | ≤ 1.35 × v2.0 | one-off: 5.37 ms vs 4.28 ms (1.25 ×) |
 | GPU per frame, 3440 × 1440, the globe covering the window | ≤ 1.35 × v2.0 | one-off: 6.03 ms vs 4.78 ms (1.26 ×) |
 | CPU per frame while dragging | GUI thread ≤ 0.5 ms, process ≤ 1 ms | 0.09 ms / 0.19 ms (0.09 / 0.18) |
-| First hover after a revision | ≤ 2 ms on the GUI thread | 1.3 ms world, 1.0 ms at 400 NM (22.5 / 2.0 offscreen; ~31 ms live) |
+| First hover after a revision | ≤ 2 ms on the GUI thread | 1.3 ms with the whole globe in view, 1.0 ms at 400 NM (22.5 / 2.0 offscreen; ~31 ms live) |
 | Feed update, summary path | < 2 ms on the GUI thread | not measured; v2.1 left `Service.acceptSummary` and `Model.parseSummary` as they were in v2.0 |
-| Feed update, meta | ≤ 1 meta.json parse per revision: on demand, or warmed at idle while the panel is open (~20 ms world, a few ms region) | not measured; by its code `Service.meta()` parses once per revision, and again if the panel was closed in between |
+| Feed update, meta | ≤ 1 meta.json parse per revision: on demand, or warmed at idle while the panel is open (~20 ms for that load, a few ms for a region) | not measured; by its code `Service.meta()` parses once per revision, and again if the panel was closed in between |
 | Texture VRAM | ≤ 80 MiB | 62 MiB (≈ 46) |
 | Shipped size (no tests, docs, tools) | ≤ 8 MB | 7.4 MB = 7.1 MiB (3.05 MiB) |
 
