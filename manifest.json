@@ -41,7 +41,6 @@
       "nearbyRadiusNm": 100,
       "units": "auto",
       "feedSource": "adsb.lol",
-      "wideQueries": true,
       "showLabels": true,
       "showGraticule": true,
       "showNight": true,
@@ -83,14 +82,7 @@
           "adsb.fi"
         ],
         "defaultValue": "adsb.lol",
-        "description": "Free community feeds. The other one takes over automatically when the preferred one fails. adsb.fi only answers circles up to 250 NM, so the world view needs adsb.lol."
-      },
-      {
-        "key": "wideQueries",
-        "type": "boolean",
-        "label": "Wide queries",
-        "defaultValue": true,
-        "description": "Lets the open panel ask adsb.lol for circles wider than its documented 250 NM, up to the whole world in one request. Turn off to keep every request within 250 NM."
+        "description": "Free community feeds. The other one takes over automatically when the preferred one fails."
       },
       {
         "key": "showLabels",

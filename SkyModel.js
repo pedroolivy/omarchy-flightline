@@ -611,8 +611,8 @@ function nameOf(meta, i) {
 // Positions are dead-reckoned exactly like the GPU does (aircraft.vert): the
 // last report moved along its track by gs times the age, capped at maxAgeS,
 // and aircraft older than that are left out. Paths are level flight from
-// there. Only aircraft inside a box around the observer are looked at, so a
-// whole-world meta costs about the same as a regional one.
+// there. Only aircraft inside a box around the observer are looked at, so
+// the cost follows the sky above, not the size of the answer.
 function scan(meta, obs, nowS, opts) {
   opts = opts || {}
   var maxAge = finite(opts.maxAgeS) ? opts.maxAgeS : MAX_AGE_S

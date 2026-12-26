@@ -9,8 +9,8 @@ import "Model.js" as Model
 //
 // Responsibilities:
 //   - resolve the home location (own setting → Omarchy weather location → IP)
-//   - schedule ADS-B requests for the overhead circle, the panel's view or
-//     the whole world (docs/ARCHITECTURE.md "Feed scheduling")
+//   - schedule ADS-B requests for the overhead circle or the panel's view
+//     (docs/ARCHITECTURE.md "Feed scheduling")
 //   - hand each answer to flightline-feed, which turns it into the GPU data
 //     texture and a small summary, so no large JSON is parsed here
 //   - a callsign → route cache, city search, flight search, Wi-Fi lookup
@@ -50,9 +50,8 @@ Item {
 
   readonly property real nearbyRadiusNm: Model.clamp(Model.numberOr(setting("nearbyRadiusNm", 100), 100), 5, Model.MAX_RADIUS_NM)
   // "feedSource", not v0.1's "dataSource": that one was saved as "adsb.fi"
-  // on every v0.1 entry and would hold every v2 request to 250 NM.
+  // on every v0.1 entry, whether the user chose it or not.
   readonly property string feedSource: String(setting("feedSource", "adsb.lol")) === "adsb.fi" ? "adsb.fi" : "adsb.lol"
-  readonly property bool wideQueries: Model.boolOr(setting("wideQueries", true), true)
   readonly property string units: Model.resolveUnits(String(setting("units", "auto")), Qt.locale().name, timeZone)
 
   // "auto" units follow the system clock's zone (see Model.resolveUnits).
@@ -413,7 +412,7 @@ Item {
     panelOpen = list.length > 0
   }
   property var view: null               // { lat, lon, radiusNm } visible circle
-  readonly property string mode: Model.feedMode(panelOpen, view ? view.radiusNm : NaN)
+  readonly property string mode: Model.feedMode(panelOpen)
   readonly property var wantedQuery: Model.feedQuery(mode, panelOpen ? view : null, home, nearbyRadiusNm)
 
   property string status: "idle"        // idle | loading | ok | error
@@ -431,7 +430,6 @@ Item {
   property real maxGs: 0
   property var summary: null
   property int airborneCount: -1
-  property int worldCount: -1            // airborne total of the last world answer
   property var emergencies: []
   property int nearbyCount: -1           // -1 = unknown
   property double nearbyMs: 0            // when nearbyCount was last true
@@ -479,13 +477,12 @@ Item {
   // A smaller circle is still "covered" by the last answer, but its count is not.
   onNearbyRadiusNmChanged: refresh()
   onPanelOpenChanged: {
-    // The parsed world meta is the biggest thing Flightline holds; drop it.
+    // The parsed meta is the biggest thing Flightline holds; drop it.
     if (!panelOpen) releaseMeta()
     Qt.callLater(schedule)
   }
-  // Switching source or wide queries applies to the next request.
+  // Switching source applies to the next request.
   onFeedSourceChanged: Qt.callLater(schedule)
-  onWideQueriesChanged: Qt.callLater(schedule)
 
   function planNow() {
     return Model.planFetch({
@@ -493,7 +490,6 @@ Item {
       mode: mode,
       query: wantedQuery,
       viewRadiusNm: panelOpen && view ? view.radiusNm : NaN,
-      centre: panelOpen && view ? view : (hasHome ? home : null),
       lastQuery: lastQuery,
       lastSuccessMs: lastSuccessMs,
       lastAttemptMs: lastAttemptMs,
@@ -502,8 +498,7 @@ Item {
       health: sourceHealth,
       hostLastMs: hostLastMs,
       helperRetryAtMs: helperRetryAtMs,
-      preferred: feedSource,
-      wide: wideQueries
+      preferred: feedSource
     })
   }
 
@@ -541,14 +536,13 @@ Item {
     }
     requestSerial++
     var raw = runtimeDir + "/raw-" + requestSerial + ".json"
-    var world = plan.query.radiusNm >= Model.WORLD_RADIUS_NM
     fetchProc.plan = plan
     fetchProc.raw = raw
     fetchProc.serial = requestSerial
     fetchProc.startMs = Date.now()
     // The body goes straight to tmpfs; only the status code comes back here.
     fetchProc.command = ["curl", "--silent", "--show-error", "--compressed",
-                         "--proto", "=https", "--max-time", world ? "30" : "15",
+                         "--proto", "=https", "--max-time", "15",
                          "--max-filesize", "16777216", "--create-dirs", "--output", raw,
                          "--write-out", "%{http_code}", "--user-agent", userAgent, plan.url]
     lastAttemptMs = Date.now()
@@ -594,14 +588,10 @@ Item {
 
   function runFeedHelper(plan, raw, serial, startMs) {
     var q = plan.query
-    // A world answer covers the Earth from any centre; centred on the view,
-    // the helper drops far-away aircraft first if the world ever overflows
-    // the texture.
-    var c = q.radiusNm >= Model.WORLD_RADIUS_NM && view ? view : q
     // Through python3, so a lost executable bit (zip download) does not matter.
     var args = ["python3", feedPath, "--in=" + raw, "--out-dir=" + runtimeDir, "--rev=" + serial,
                 "--source=" + plan.source, "--fetched-ms=" + Math.round(startMs),
-                "--query=" + c.lat.toFixed(4) + "," + c.lon.toFixed(4) + "," + Math.round(q.radiusNm)]
+                "--query=" + q.lat.toFixed(4) + "," + q.lon.toFixed(4) + "," + Math.round(q.radiusNm)]
     // "=" keeps argparse from reading a negative latitude as an option.
     if (hasHome)
       args.push("--home=" + home.lat.toFixed(4) + "," + home.lon.toFixed(4), "--radius=" + nearbyRadiusNm)
@@ -704,7 +694,6 @@ Item {
     airborneCount = s.airborne
     emergencies = s.emergencies
     nearestAny = s.home && s.home.count === 0 ? s.home.nearestAny : []
-    if (plan.query.radiusNm >= Model.WORLD_RADIUS_NM) worldCount = s.airborne
     updateNearby(plan.query, sentHome, s.home)
     errorText = ""
     status = "ok"

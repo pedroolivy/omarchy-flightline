@@ -56,7 +56,6 @@ Window {
   FakeService {
     id: service
     dir: shots.args[2] || ""
-    mode: win.scene === "world" ? "world" : "region"
   }
 
   // A minimal places list (the panel reads assets/places.json).

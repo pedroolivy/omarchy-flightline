@@ -68,7 +68,6 @@ ShellRoot {
             ? [{ sq: slot.modelData.squawk, hex: "abc123", cs: "TEST1", lat: 0, lon: 0 }] : []
           property var nearest: []
           property var routes: ({})
-          property int worldCount: -1
           property string units: "metric"
           property string status: "ok"
         }

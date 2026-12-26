@@ -163,7 +163,7 @@ Item {
     homeLat: Model.finite(root.homeLat) ? root.homeLat : 0
     homeLon: Model.finite(root.homeLon) ? root.homeLon : 0
     homeRingNm: Model.isValidLatLon(root.homeLat, root.homeLon) ? Math.max(root.homeRingNm, 0.01) : 0
-    // The live-data boundary: what the last answer covered (none in world mode).
+    // The live-data boundary: what the last answer covered.
     readonly property var live: root.service && root.service.mode !== "home" ? root.service.lastQuery : null
     liveLat: live ? live.lat : 0
     liveLon: live ? live.lon : 0
@@ -179,10 +179,7 @@ Item {
     spritePx: root.spritePx
     source: root.service ? root.service.trafficPath : ""
     time: (root.nowMs - epochMs) / 1000
-    // World answers come every 60 s and take a while to download, so their
-    // aircraft keep moving a little longer before they fade.
-    maxAge: root.service && root.service.lastQuery && root.service.lastQuery.radiusNm >= Model.WORLD_RADIUS_NM
-      ? Model.WORLD_MAX_AGE_S : Model.LIVE_MAX_AGE_S
+    maxAge: Model.LIVE_MAX_AGE_S
     selectedIndex: root.selectedIndex
     hoveredIndex: root.hoveredIndex
     groundColor: root.groundColor

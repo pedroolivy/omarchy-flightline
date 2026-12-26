@@ -97,7 +97,7 @@ Window {
       epochMs: win.traffic ? win.traffic.epochMs : 0
       revision: 1
       time: 305                         // 5 s after the fetch
-      maxAge: Model.WORLD_MAX_AGE_S || 120
+      maxAge: Model.LIVE_MAX_AGE_S
       groundColor: tints.ground
       lowColor: tints.low
       midColor: tints.mid

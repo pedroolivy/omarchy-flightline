@@ -131,12 +131,16 @@ Panel {
     function onReadyChanged() { if (globe.ready) root.playIntro() }
   }
 
-  // A region around home: the overhead ring with room to spare, wider where
-  // the bar already counts only a few aircraft.
+  // How far the view must reach to fit a circle of `nm` around its middle: the
+  // viewport's short side reaches ~0.65 of the half-diagonal.
+  function spanAround(nm) { return nm / 0.65 }
+
+  // A region around home: the overhead ring with room to spare, or all of the
+  // live circle where the bar already counts only a few aircraft.
   function homeSpanNm() {
     var span = Math.max(250, overheadNm * 2.5)
     var n = service ? service.nearbyCount : -1
-    return n >= 0 && n < 6 ? Math.max(span, 500) : span
+    return n >= 0 && n < 6 ? Math.max(span, spanAround(Model.MAX_RADIUS_NM)) : span
   }
 
   function goHome() {
@@ -147,8 +151,8 @@ Panel {
   }
 
   // In sparse regions even that can be nearly empty. Once the answer for the
-  // home view is on screen, widen it (up to 900 NM) until about a dozen
-  // aircraft are in sight; once, and only if the user has not moved since.
+  // home view is on screen, widen it until about a dozen aircraft or the whole
+  // live circle is in sight; once, and only if the user has not moved since.
   property real autoSpanNm: 0
   function flyHome(ms) {
     autoSpanNm = homeSpanNm()
@@ -163,22 +167,15 @@ Panel {
     }
     var q = service.lastQuery
     if (!q || globe.shownRev !== service.trafficRev
-        || !Model.queryCovers(q.lat, q.lon, q.radiusNm, home.lat, home.lon, autoSpanNm)) return   // not this view's answer yet
+        || !Model.queryCovers(q.lat, q.lon, q.radiusNm, home.lat, home.lon, Model.MAX_RADIUS_NM)) return   // not this view's answer yet
     autoSpanNm = 0
-    // The viewport's short side reaches ~0.65 of the half-diagonal.
     var rows = globe.nearestTo(home.lat, home.lon, 12)
-    var needNm = rows.length >= 12 ? rows[11].km / Model.NM_KM / 0.65 : Infinity
-    var nm = Math.min(900, needNm)
+    var nm = spanAround(rows.length >= 12 ? rows[11].km / Model.NM_KM : Model.MAX_RADIUS_NM)
     if (nm > globe.visibleRadiusNm * 1.1) globe.flyTo(home.lat, home.lon, nm, 700)
   }
   Connections {
     target: globe
     function onShownRevChanged() { Qt.callLater(root.fitHomeSpan) }
-  }
-
-  function goWorld() {
-    globe.following = false
-    globe.flyTo(globe.centerLat, globe.centerLon, 6000, 900)
   }
 
   onHasHomeChanged: if (hasHome && !positioned && opened) Qt.callLater(firstView)
@@ -421,17 +418,15 @@ Panel {
     if (!service) return ""
     var sky = lens === "lookup" && lookUp.item && lookUp.item.hasHome ? lookUp.item.skyCount : -1
     return Model.heroMeta(hasHome && home.name ? home.name : "", hasHome ? service.nearbyCount : -1,
-                          lens === "globe" ? globe.inViewCount : -1, service.worldCount, sky)
+                          lens === "globe" ? globe.inViewCount : -1, sky)
   }
 
   readonly property string statusLine: {
     if (!service) return ""
     if (service.status === "error") return service.errorText || "Feed unreachable"
     if (!service.lastUpdateMs) return service.status === "loading" ? "Loading traffic…" : "Waiting for traffic…"
-    var parts = [service.activeSource, "updated " + Qt.formatTime(new Date(service.lastUpdateMs), "hh:mm:ss"),
-                 Model.groupThousands(service.trafficCount) + " aircraft"]
-    if (service.mode === "world") parts.push("whole world")
-    return parts.join("  ·  ")
+    return [service.activeSource, "updated " + Qt.formatTime(new Date(service.lastUpdateMs), "hh:mm:ss"),
+            Model.groupThousands(service.trafficCount) + " aircraft"].join("  ·  ")
   }
 
   // The list on the right: the overhead circle from the summary, or, when it
@@ -479,7 +474,6 @@ Panel {
         mode: s ? s.mode : "",
         aircraft: s ? s.trafficCount : 0,
         airborne: s ? s.airborneCount : -1,
-        world: s ? s.worldCount : -1,
         overhead: s ? s.nearbyCount : -1,
         overheadRadiusNm: s ? s.nearbyRadiusNm : null,
         locationSource: root.home ? root.home.source : "",
@@ -503,12 +497,6 @@ Panel {
     function home(): void { root.goHome() }
     function zoomIn(): void { globe.zoomBy(1.6) }
     function zoomOut(): void { globe.zoomBy(1 / 1.6) }
-    function world(): void {
-      root.positioned = true
-      if (!root.opened) root.openFromHotkey()
-      root.setLens("globe")
-      root.goWorld()
-    }
     // "globe" or "lookup".
     function lens(name: string): void { root.openLens(name) }
     // "lat,lon" or "lat,lon,radiusNm": look somewhere else, e.g.
@@ -575,7 +563,6 @@ Panel {
         var k = t.toLowerCase()
         if (k === "f") root.toggleFollow()
         else if (k === "c") root.goHome()
-        else if (k === "w") { root.setLens("globe"); root.goWorld() }
         else if (t === "n") root.nextAircraft(1)
         else if (t === "N") root.nextAircraft(-1)
         else if (k === "e") root.nextEmergency()
@@ -639,7 +626,7 @@ Panel {
               fontSize: Style.font.bodySmall
               value: root.lens
               options: [
-                { value: "globe", label: "Globe", tooltip: "The world's traffic (1)" },
+                { value: "globe", label: "Globe", tooltip: "Traffic on the globe (1)" },
                 { value: "lookup", label: "Look up", tooltip: "The sky above you (2)" }
               ]
               onChanged: function(v) { root.setLens(v) }
@@ -698,7 +685,7 @@ Panel {
               root.autoSpanNm = 0
             }
             onViewSettled: function(lat, lon, radiusNm) {
-              // The whole Earth before the intro glide is not worth a world request.
+              // The whole Earth before the intro glide is only passed through.
               if (root.introPending) return
               if (root.service && root.lens === "globe" && root.opened) root.service.setView(lat, lon, radiusNm)
               Qt.callLater(root.fitHomeSpan)
@@ -752,7 +739,6 @@ Panel {
             visible: root.lens === "globe"
             PanelActionButton { iconText: "+"; tooltipText: "Zoom in (+)"; onClicked: globe.zoomBy(1.6) }
             PanelActionButton { iconText: "−"; tooltipText: "Zoom out (−)"; onClicked: globe.zoomBy(1 / 1.6) }
-            PanelActionButton { iconText: "󰇧"; tooltipText: "Whole world (W)"; onClicked: root.goWorld() }
             PanelActionButton {
               iconText: "󰋜"
               visible: root.hasHome
@@ -1242,7 +1228,7 @@ Panel {
                   text: !root.service || !root.service.lastUpdateMs
                     ? (root.service && root.service.status === "error" ? "Traffic feed is unreachable right now." : "Listening for aircraft…")
                     : !root.hasHome ? "Set your location to see what flies over you."
-                    : "Quiet skies. Press W for the whole world's traffic."
+                    : "Quiet skies. Press / to look over another city."
                   color: root.dim
                   font.family: Style.font.family
                   font.pixelSize: Style.font.caption
@@ -1282,7 +1268,7 @@ Panel {
             Text {
               width: parent.width
               wrapMode: Text.WordWrap
-              text: "drag · scroll · click a plane · / search · F follow · C home · W world · N next · 1 2 lens"
+              text: "drag · scroll · click a plane · / search · F follow · C home · N next · 1 2 lens"
               color: Qt.darker(root.dim, 1.25)
               font.family: Style.font.family
               font.pixelSize: Style.font.caption

@@ -108,7 +108,6 @@ BarWidget {
                    Model.formatDistance(n.km, units) + " " + Model.compassPoint(n.brg), Model.formatAltitude(ac, units)]
       lines.push("Nearest  " + parts.filter(function(s) { return s }).join(" · "))
     }
-    if (service.worldCount >= 0) lines.push("World  " + Model.groupThousands(service.worldCount) + " airborne")
     return lines.join("\n")
   }
 
