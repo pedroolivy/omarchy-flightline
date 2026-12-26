@@ -71,7 +71,8 @@ Item {
   readonly property int feedHostGapMs: 3000      // the feed hosts, also for flight search
 
   function hostWaitMs(url, gapMs) {
-    var last = hostLastMs[Model.urlHost(url)] || 0
+    // A stamp ahead of now comes from a clock that has since stepped back.
+    var last = Model.stampMs(hostLastMs[Model.urlHost(url)], Date.now(), 0)
     return Math.max(0, last + gapMs - Date.now())
   }
 
@@ -311,7 +312,8 @@ Item {
     var wait = hostWaitMs(url, lookupGapMs)
     // Searches go to adsb.fi: same spacing as the feed, and not while it backs off.
     if (Model.urlHost(url) === Model.SOURCE_HOSTS["adsb.fi"])
-      wait = Math.max(hostWaitMs(url, feedHostGapMs), sourceHealth["adsb.fi"].retryAtMs - Date.now())
+      wait = Math.max(hostWaitMs(url, feedHostGapMs),
+                      Model.stampMs(sourceHealth["adsb.fi"].retryAtMs, Date.now(), Model.BACKOFF_MAX_MS) - Date.now())
     if (wait > 0) {
       flightStepTimer.interval = wait
       flightStepTimer.restart()
