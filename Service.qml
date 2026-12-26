@@ -51,7 +51,7 @@ Item {
   readonly property real nearbyRadiusNm: Model.clamp(Model.numberOr(setting("nearbyRadiusNm", 100), 100), 5, Model.MAX_RADIUS_NM)
   // "feedSource", not v0.1's "dataSource": that one was saved as "adsb.fi"
   // on every v0.1 entry, whether the user chose it or not.
-  readonly property string feedSource: String(setting("feedSource", "adsb.lol")) === "adsb.fi" ? "adsb.fi" : "adsb.lol"
+  readonly property string feedSource: String(setting("feedSource", "auto"))
   readonly property string units: Model.resolveUnits(String(setting("units", "auto")), Qt.locale().name, timeZone)
 
   // "auto" units follow the system clock's zone (see Model.resolveUnits).
@@ -498,7 +498,7 @@ Item {
       health: sourceHealth,
       hostLastMs: hostLastMs,
       helperRetryAtMs: helperRetryAtMs,
-      preferred: feedSource
+      preferred: Model.preferredSource(feedSource, mode)
     })
   }
 

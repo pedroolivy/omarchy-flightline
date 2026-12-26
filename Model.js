@@ -428,7 +428,7 @@ var FEED_GAP_MS = 10000              // between feed requests, whatever triggers
 var HOST_GAP_MS = 3000               // between any two requests to one host
 var BACKOFF_MIN_MS = 5000
 var BACKOFF_MAX_MS = 120000
-var FALLBACK_AFTER = 3               // consecutive adsb.lol failures before adsb.fi steps in
+var FALLBACK_AFTER = 3               // consecutive failures before the other source steps in
 
 function feedMode(panelOpen) {
   return panelOpen ? "region" : "home"
@@ -474,11 +474,20 @@ function stampMs(ms, nowMs, maxAheadMs) {
   return ms > nowMs + maxAheadMs ? 0 : ms || 0
 }
 
+// The source a mode asks first: the one that the feedSource setting names, or
+// on "auto" adsb.fi for the bar, which polls all day (adsb.lol allows 500
+// requests a day), and adsb.lol for the open panel, because it hears more
+// aircraft.
+function preferredSource(feedSource, mode) {
+  if (SOURCES.indexOf(feedSource) !== -1) return feedSource
+  return mode === "home" ? "adsb.fi" : "adsb.lol"
+}
+
 // Which source to use next and the earliest time it may be asked. `health`
-// maps source → { failures, retryAtMs }. The preferred source (adsb.lol
-// unless the feedSource setting says adsb.fi) is used until it failed
-// FALLBACK_AFTER times in a row; after that the other one carries the feed
-// and the preferred one is retried whenever its own backoff runs out.
+// maps source → { failures, retryAtMs }. The preferred source (see
+// preferredSource) is used until it failed FALLBACK_AFTER times in a row;
+// after that the other one carries the feed and the preferred one is retried
+// whenever its own backoff runs out.
 function chooseSource(health, nowMs, preferred) {
   var first = preferred === "adsb.fi" ? "adsb.fi" : "adsb.lol"
   var second = first === "adsb.lol" ? "adsb.fi" : "adsb.lol"
@@ -497,7 +506,7 @@ function chooseSource(health, nowMs, preferred) {
 //   lastQuery, lastSuccessMs, lastAttemptMs, cadenceMs, force,
 //   health (see chooseSource), hostLastMs (host → last request time),
 //   helperRetryAtMs (optional, when a broken flightline-feed may run again),
-//   preferred (optional, "adsb.lol" | "adsb.fi": the feedSource setting)
+//   preferred (see preferredSource)
 // Returns { source, query, url, host, atMs, covered } or null when idle.
 //
 // Fresh data that still covers what is wanted waits for the cadence; a view

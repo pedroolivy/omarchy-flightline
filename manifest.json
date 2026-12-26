@@ -40,7 +40,7 @@
     "defaults": {
       "nearbyRadiusNm": 100,
       "units": "auto",
-      "feedSource": "adsb.lol",
+      "feedSource": "auto",
       "showLabels": true,
       "showGraticule": true,
       "showNight": true,
@@ -78,11 +78,12 @@
         "type": "enum",
         "label": "ADS-B source",
         "options": [
+          "auto",
           "adsb.lol",
           "adsb.fi"
         ],
-        "defaultValue": "adsb.lol",
-        "description": "Free community feeds. The other one takes over automatically when the preferred one fails."
+        "defaultValue": "auto",
+        "description": "Free community feeds. auto asks adsb.fi for the bar, which polls all day, and adsb.lol for the open panel, because it hears more aircraft but limits requests per day. The other one takes over when the preferred one fails."
       },
       {
         "key": "showLabels",
