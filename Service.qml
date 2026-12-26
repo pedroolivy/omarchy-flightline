@@ -202,6 +202,7 @@ Item {
   // are inline on the entry (shell/README.md "Storage rules"), so this writes
   // the whole entry back with the location keys replaced.
   function saveHome(name, lat, lon, source, accuracyM) {
+    homeSerial++
     var next = {}
     for (var k in settings) if (k !== "id") next[k] = settings[k]
     if (Model.isValidLatLon(lat, lon)) {
@@ -359,20 +360,31 @@ Item {
   // -------------------------------------------------------------- Wi-Fi
 
   property string locateError: ""
-  readonly property bool locating: locateProc.running
+  readonly property bool locating: locateProc.running && locateProc.serial === homeSerial
+  // Goes up with every saved home and every Cancel: a Wi-Fi answer asked for
+  // before that must not replace the newer choice.
+  property int homeSerial: 0
 
   function locateWithWifi() {
+    // A cancelled lookup that still runs asks the same question: take its answer.
+    locateProc.serial = homeSerial
     if (locateProc.running) return
     locateError = ""
     locateProc.command = [locatePath]
     locateProc.running = true
   }
 
+  function cancelLocate() {
+    homeSerial++
+  }
+
   Process {
     id: locateProc
+    property int serial: 0
     stdout: StdioCollector { id: locateOut; waitForEnd: true }
     stderr: StdioCollector { id: locateErr; waitForEnd: true }
     onExited: function(exitCode) {
+      if (locateProc.serial !== root.homeSerial) return
       var fix = exitCode === 0 ? Model.parseLocate(locateOut.text) : null
       if (!fix) {
         var reason = String(locateErr.text || "").trim().split("\n").pop()

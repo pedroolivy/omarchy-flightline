@@ -932,7 +932,7 @@ Panel {
                     onClicked: if (root.service) root.service.locateWithWifi()
                   }
                   Button { visible: root.searchMode === "home"; text: "Weather location"; bordered: true; tooltipText: "Follow Omarchy's weather location"; onClicked: root.useWeatherLocation() }
-                  Button { text: "Cancel"; onClicked: root.cancelEditingLocation() }
+                  Button { text: "Cancel"; onClicked: { if (root.service) root.service.cancelLocate(); root.cancelEditingLocation() } }
                 }
                 Text {
                   width: parent.width

@@ -247,7 +247,8 @@ alt, gs, trk, t, vr, sq, cat, flags}` from meta, `routeFor(callsign)`
 (async, fills `routes`), `routePlausible(route, lat, lon)` (aircraft within
 max(150 km, 15 % of route length) of the great circle), `searchPlaces(text)`,
 `findFlight(text)`, `saveHome(name, lat, lon, source, accuracyM)`,
-`clearHome()`, `locateWithWifi()`.
+`clearHome()`, `locateWithWifi()`, `cancelLocate()` (the Wi-Fi answer still to
+come is dropped; saving a home in the meantime drops it too).
 
 Routes come from adsbdb `GET /v0/callsign/{CS}` (origin/destination with
 lat/lon). Cache in memory; negative-cache 404s; ≤ 1 lookup per 1.1 s; never
