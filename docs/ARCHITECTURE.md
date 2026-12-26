@@ -238,7 +238,13 @@ none), `emergencies`, `lastUpdateMs`, `lastQuery {lat, lon, radiusNm}`,
 `flightResults`, `flightStatus` (""|searching|found|notfound), `flightError`
 (the sentence to show instead of "not in the air" when a lookup of this search
 got no answer: no network, HTTP 429, 5xx; else ""), `flightQuery`, `locating`,
-`locateError`, `timeZone`, `version`.
+`locateError`, `timeZone`, `version`, `settings` (the widget's `shell.json`
+entry), and two that `omarchy-shell flightline status` reports: `sourceHealth`
+(source → `{failures, retryAtMs}`) and `feedLog` (the last 12 feed requests,
+`{atMs, source, mode, nm, ok, code, ms, n, error}`, never a centre).
+
+The UI writes two of these properties: BarWidget sets `settings`, and Panel
+empties `placeSuggestions` when a search starts or is cancelled.
 
 Functions: `setPanelOpen(panel, open)` (every Panel instance, also on
 destruction, so one monitor's panel closing never hides another's),
