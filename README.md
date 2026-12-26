@@ -122,11 +122,13 @@ node tests/model.test.mjs && node tests/sky.test.mjs
 python3 -m unittest discover -s tests/feed       # FLIGHTLINE_FIXTURES=dir adds saved real answers
 python3 -m unittest discover -s tests/repo       # manifest, shaders, assets, shipped files
 tests/service/run.sh                             # the real Service.qml in Quickshell, with a fake curl
+tests/shell/run.sh                               # the bar pill drawn by the installed Omarchy shell
 WORLD_JSON=world.json tests/offscreen/run.sh     # GPU renders, offscreen
 ```
 
-CI runs all of these on every push, the renders on Arch Linux's Qt with Mesa's
-software renderer.
+CI runs these on every push, the renders on Arch Linux's Qt with Mesa's
+software renderer. The exception is `tests/shell/run.sh`: it needs an Omarchy
+install, so CI only lints it.
 
 ## Credits
 

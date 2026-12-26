@@ -65,7 +65,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: shellcheck --version
-      - run: shellcheck flightline-locate tools/*.sh tests/offscreen/*.sh tests/service/run.sh tests/service/bin/curl
+      - run: shellcheck flightline-locate tools/*.sh tests/offscreen/*.sh tests/service/run.sh tests/service/bin/* tests/shell/run.sh
 
   render:
     name: Offscreen renders (Arch Linux, Qt, llvmpipe)
@@ -89,7 +89,7 @@ jobs:
       - name: Every shipped QML file parses
         run: /usr/lib/qt6/bin/qmllint --only-explicit-categories --syntax error --syntax.duplicate-ids error *.qml
         timeout-minutes: 2
-      - name: The service finds a home, also after an offline start
+      - name: The real service finds a home, searches flights and takes Wi-Fi answers
         run: tests/service/run.sh
       - name: Render the globe, aircraft and dead reckoning
         shell: bash
@@ -99,7 +99,7 @@ jobs:
           TIMEOUT: "60"
         run: |
           set -o pipefail
-          xvfb-run -a sh -c 'tests/offscreen/run.sh && tests/offscreen/aircraft.sh' 2>&1 | tee renders.log
+          xvfb-run -a sh -c 'tests/offscreen/run.sh && tests/offscreen/aircraft.sh && tests/offscreen/globeview.sh search' 2>&1 | tee renders.log
           if grep -E 'ReferenceError|TypeError|Cannot assign|is not a type|is not installed|failed to load|Did not load|^FAIL' renders.log; then
             echo "::error::QML errors or failed checks in the offscreen renders"
             exit 1
