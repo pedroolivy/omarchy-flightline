@@ -7,8 +7,8 @@
 #   [WORLD_JSON=world.json] tests/offscreen/aircraft.sh
 #
 # Env: OUT (default tests/offscreen/out), TIMEOUT per run (default 25 s).
-# Prints where the trail head and the sprite put the deadreckon aircraft
-# (both must be within half a pixel of x = 208.73).
+# Prints where the trail head and the sprite put the deadreckon aircraft, then a
+# FAIL line and exit 1 when either is more than half a pixel from x = 208.73.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 OUT=${OUT:-$here/out}
@@ -55,5 +55,9 @@ def right_edge(name):
     return edge
 trail = right_edge("check-head-trail") - 1.0
 sprite = right_edge("check-head-sprite") - 0.895 * 8
-print("head x: trail %.2f, sprite %.2f, expected 208.73" % (trail, sprite))
+want = 208.73
+print("head x: trail %.2f, sprite %.2f, expected %.2f" % (trail, sprite, want))
+if max(abs(trail - want), abs(sprite - want)) > 0.5:
+    print("FAIL dead reckoning: the trail or the sprite is more than 0.5 px off")
+    raise SystemExit(1)
 PY
