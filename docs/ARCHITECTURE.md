@@ -464,31 +464,41 @@ twilight, night). Properties: `showBodies`, `bodies` (read-only result),
 
 ## Budgets to verify
 
-Measured offscreen on the real GPU (Ryzen 7 8700G, Radeon 780M shared with the
-desktop, Mesa radeonsi, OpenGL RHI) against v2.0.1 in interleaved runs, with
-the world answer of 9,316 aircraft (GPU times: see the note under the table).
+Measured in October 2026, offscreen on the real GPU (Ryzen 7 8700G, Radeon 780M
+shared with the desktop, Mesa radeonsi, OpenGL RHI), against v2.0.1 in
+interleaved runs, with the world answer of 9,316 aircraft. A row marked
+**one-off** was measured once, with a tool that is not in this repository, and
+no run count or spread is recorded. v2.0 is not in this repository either: its
+oldest tag is v2.1.0.
 
 | Situation | Budget | v2.1 measured (v2.0) |
 |-----------|--------|----------------------|
-| Panel closed | 0 frames; ≤ 1 request/min | no new timer; the closed panel draws nothing (same frame count as v2.0 in the stub-shell harness) |
+| Panel closed | 0 frames; ≤ 1 request/min | the closed panel draws nothing, by design. One-off, in a stub shell: 1 frame in 10 s for v2.1 and for v2.0, drawn by the stub's own window |
 | Open, world view, mouse still | ≤ 1 frame / 10 s | 0 frames in 10 s, clock 30 s (0) |
 | Open, region view, mouse still | ≤ 1 frame / s plus feed updates | 2 frames in 6 s at 400 NM, clock 3.1 s (2) |
-| GPU per frame, 3440 × 1440, globe at GlobeView's fit radius | ≤ 1.35 × v2.0 | 2.26 ms vs 4.68 ms (0.48 ×) |
-| GPU per frame, 3440 × 1440, region view at 250 NM, every aircraft with shadows and trails | ≤ 1.35 × v2.0 | 5.34 ms vs 4.36 ms (1.22 ×) |
-| The same at 60 NM | ≤ 1.35 × v2.0 | 5.37 ms vs 4.28 ms (1.25 ×) |
-| GPU per frame, 3440 × 1440, the globe covering the window | ≤ 1.35 × v2.0 | 6.03 ms vs 4.78 ms (1.26 ×) |
+| GPU per frame, 3440 × 1440, globe at GlobeView's fit radius | ≤ 1.35 × v2.0 | one-off: 2.26 ms vs 4.68 ms (0.48 ×) |
+| GPU per frame, 3440 × 1440, region view at 250 NM, every aircraft with shadows and trails | ≤ 1.35 × v2.0 | one-off: 5.34 ms vs 4.36 ms (1.22 ×) |
+| The same at 60 NM | ≤ 1.35 × v2.0 | one-off: 5.37 ms vs 4.28 ms (1.25 ×) |
+| GPU per frame, 3440 × 1440, the globe covering the window | ≤ 1.35 × v2.0 | one-off: 6.03 ms vs 4.78 ms (1.26 ×) |
 | CPU per frame while dragging | GUI thread ≤ 0.5 ms, process ≤ 1 ms | 0.09 ms / 0.19 ms (0.09 / 0.18) |
 | First hover after a revision | ≤ 2 ms on the GUI thread | 1.3 ms world, 1.0 ms at 400 NM (22.5 / 2.0 offscreen; ~31 ms live) |
-| Feed update, summary path | < 2 ms on the GUI thread | unchanged |
-| Feed update, meta | ≤ 1 meta.json parse per revision: on demand, or warmed at idle while the panel is open (~20 ms world, a few ms region) | once per revision |
+| Feed update, summary path | < 2 ms on the GUI thread | not measured; v2.1 left `Service.acceptSummary` and `Model.parseSummary` as they were in v2.0 |
+| Feed update, meta | ≤ 1 meta.json parse per revision: on demand, or warmed at idle while the panel is open (~20 ms world, a few ms region) | not measured; by its code `Service.meta()` parses once per revision, and again if the panel was closed in between |
 | Texture VRAM | ≤ 80 MiB | 62 MiB (≈ 46) |
 | Shipped size (no tests, docs, tools) | ≤ 8 MB | 7.4 MB = 7.1 MiB (3.05 MiB) |
 
-GPU times come from GL timer queries per layer, with Qt's own GLSL 150 shaders,
-v2.0 and v2.1 drawn alternately in every frame and both orders averaged, so
-both see the same GPU clock. The process counters (drm-engine-gfx, `gpu_busy_percent`) were
-too noisy to certify a ratio. Where the time goes at 250 NM: the globe +0.78 ms
-(relief, sea floor, sunlight, atmosphere), trails 0.14 ms, shadows 0.10 ms;
-the sprites cost less than v2.0's. Benches:
-`tests/offscreen/bench.sh` (`W`, `H`, `RADIUS`, `LAYERS`, `SPRITE`) and
-`globeview.sh drag | idle | hover`; texture VRAM: `globe-idle.sh`.
+The one-off GPU times come from GL timer queries per layer, with Qt's own GLSL
+150 shaders, v2.0 and v2.1 drawn alternately in every frame and both orders
+averaged, so both see the same GPU clock. With no recorded spread, a ratio near
+the 1.35 × limit cannot be called a pass or a fail. The process counters
+(drm-engine-gfx, `gpu_busy_percent`) were too noisy to certify a ratio. Where
+the time goes at 250 NM: the globe +0.78 ms (relief, sea floor, sunlight,
+atmosphere), trails 0.14 ms, shadows 0.10 ms; the sprites cost less than v2.0's.
+
+The first-hover times are the mean of 4 readings of a 1 ms clock, so the gap
+between 1.3 and 1.0 ms is within rounding.
+
+These scripts are in the repository: `tests/offscreen/globeview.sh
+drag | idle | hover`, `globe-idle.sh` (texture VRAM) and `bench.sh` (`W`, `H`,
+`RADIUS`, `LAYERS`, `SPRITE`). `bench.sh` reads drm-engine-gfx, so it cannot
+repeat the one-off GPU rows. `tests/repo` checks the shipped size.
