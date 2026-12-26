@@ -13,7 +13,7 @@ ShellRoot {
   readonly property int onlineAfterMs: 3000
   // Past the second backed-off retry, which comes 17.3 s in at the latest.
   readonly property int deadlineMs: 20000
-  // The fake Wi-Fi helper answers in a few ms.
+  // The fake Wi-Fi helper answers after half a second.
   readonly property int wifiSettledMs: 2000
 
   readonly property string name: Quickshell.env("CASE")
@@ -38,9 +38,16 @@ ShellRoot {
         item.locateWithWifi()
         if (test.name === "wifi-then-city") item.saveHome("City", 5.5, 6.5, "manual", 0)
         if (test.name.startsWith("wifi-then-cancel")) item.cancelLocate()
-        if (test.name === "wifi-then-cancel-then-wifi") item.locateWithWifi()
+        if (test.name === "wifi-then-cancel-then-wifi") secondPress.start()
       }
     }
+  }
+
+  // Pressed again while the cancelled lookup still runs.
+  Timer {
+    id: secondPress
+    interval: 200
+    onTriggered: service.item.locateWithWifi()
   }
 
   Process {

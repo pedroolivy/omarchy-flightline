@@ -1,5 +1,7 @@
 #!/bin/sh
 # The Wi-Fi helper that tests/service/run.sh puts next to its copy of
-# Service.qml: it reads no access points, asks nobody and always finds one spot.
+# Service.qml: it reads no access points, asks nobody and always finds one
+# spot, half a second later, so a test can act while the lookup runs.
+sleep 0.5
 echo "located" >> "$TEST_DIR/curl.log"
 echo '{"location": {"lat": 10.5, "lng": 20.5}, "accuracy": 900}'
