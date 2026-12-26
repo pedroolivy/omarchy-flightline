@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
@@ -411,8 +412,8 @@ Panel {
   }
 
   // -------------------------------------------------------------- helpers
-  readonly property color fg: Color.foreground
-  readonly property color dim: Qt.darker(Color.foreground, 1.45)
+  readonly property color fg: Commons.Color.foreground
+  readonly property color dim: Qt.darker(Commons.Color.foreground, 1.45)
 
   readonly property string heroMeta: {
     if (!service) return ""
@@ -583,7 +584,7 @@ Panel {
 
         Rectangle {
           anchors.fill: parent
-          color: Color.popups.background
+          color: Commons.Color.popups.background
         }
 
         // ------------------------------------------------------ header
@@ -605,7 +606,7 @@ Panel {
             iconComponent: Component {
               Text {
                 text: "󰀝"
-                color: Color.accent
+                color: Commons.Color.accent
                 font.family: Style.font.family
                 font.pixelSize: Style.font.display
               }
@@ -650,11 +651,11 @@ Panel {
 
           GlobePalette {
             id: tints
-            foreground: Color.foreground
-            background: Color.background
-            accent: Color.accent
-            muted: Color.muted
-            urgent: Color.urgent
+            foreground: Commons.Color.foreground
+            background: Commons.Color.background
+            accent: Commons.Color.accent
+            muted: Commons.Color.muted
+            urgent: Commons.Color.urgent
           }
 
           GlobeView {
@@ -708,11 +709,11 @@ Panel {
               v.home = Qt.binding(function() { return root.hasHome ? root.home : null })
               v.units = Qt.binding(function() { return root.units })
               v.selectedIndex = Qt.binding(function() { return globe.selectedIndex })
-              v.foreground = Qt.binding(function() { return Color.foreground })
-              v.background = Qt.binding(function() { return Color.background })
-              v.accent = Qt.binding(function() { return Color.accent })
-              v.muted = Qt.binding(function() { return Color.muted })
-              v.urgent = Qt.binding(function() { return Color.urgent })
+              v.foreground = Qt.binding(function() { return Commons.Color.foreground })
+              v.background = Qt.binding(function() { return Commons.Color.background })
+              v.accent = Qt.binding(function() { return Commons.Color.accent })
+              v.muted = Qt.binding(function() { return Commons.Color.muted })
+              v.urgent = Qt.binding(function() { return Commons.Color.urgent })
               // The sky's light comes from the globe's palette, like every other colour.
               v.skyNight = Qt.binding(function() { return tints.skyNight })
               v.skyNightHorizon = Qt.binding(function() { return tints.skyNightHorizon })
@@ -797,7 +798,7 @@ Panel {
                     Text {
                       anchors.verticalCenter: parent.verticalCenter
                       text: "󰋜"
-                      color: Color.accent
+                      color: Commons.Color.accent
                       font.family: Style.font.family
                       font.pixelSize: Style.font.icon
                     }
@@ -807,7 +808,7 @@ Panel {
                       elide: Text.ElideRight
                       textFormat: Text.PlainText
                       text: root.home && root.home.name ? root.home.name : (root.hasHome ? "Your area" : "Set your location")
-                      color: locationMouse.containsMouse ? Color.accent : root.fg
+                      color: locationMouse.containsMouse ? Commons.Color.accent : root.fg
                       font.family: Style.font.family
                       font.pixelSize: Style.font.title
                       font.bold: true
@@ -931,7 +932,7 @@ Panel {
                   wrapMode: Text.WordWrap
                   textFormat: Text.PlainText
                   text: root.service ? root.service.locateError : ""
-                  color: Color.urgent
+                  color: Commons.Color.urgent
                   font.family: Style.font.family
                   font.pixelSize: Style.font.caption
                 }
@@ -958,7 +959,7 @@ Panel {
                     elide: Text.ElideRight
                     textFormat: Text.PlainText
                     text: card.ac ? Model.displayName(card.ac) : ""
-                    color: card.ac && Model.isEmergency(card.ac) ? Color.urgent : Color.accent
+                    color: card.ac && Model.isEmergency(card.ac) ? Commons.Color.urgent : Commons.Color.accent
                     font.family: Style.font.family
                     font.pixelSize: Style.font.display
                     font.bold: true
@@ -971,7 +972,7 @@ Panel {
                     PanelActionButton {
                       iconText: globe.following ? "󰓾" : "󰆤"
                       tooltipText: globe.following ? "Stop following (F)" : "Follow (F)"
-                      foreground: globe.following ? Color.accent : Color.foreground
+                      foreground: globe.following ? Commons.Color.accent : Commons.Color.foreground
                       onClicked: root.toggleFollow()
                     }
                     PanelActionButton { iconText: "󰅖"; tooltipText: "Close (Esc)"; onClicked: root.select("") }
@@ -1028,12 +1029,12 @@ Panel {
                       anchors.verticalCenter: parent.verticalCenter
                       height: Style.space(4)
                       radius: height / 2
-                      color: Util.alpha(Color.foreground, 0.12)
+                      color: Util.alpha(Commons.Color.foreground, 0.12)
                       Rectangle {
                         width: parent.width * (root.progress ? root.progress.progress : 0)
                         height: parent.height
                         radius: parent.radius
-                        color: Color.accent
+                        color: Commons.Color.accent
                       }
                     }
                     Text {
@@ -1075,14 +1076,14 @@ Panel {
                   width: parent.width
                   height: emergencyText.implicitHeight + Style.space(8)
                   visible: card.ac !== null && Model.isEmergency(card.ac)
-                  color: Util.alpha(Color.urgent, 0.15)
-                  border.color: Util.alpha(Color.urgent, 0.6)
+                  color: Util.alpha(Commons.Color.urgent, 0.15)
+                  border.color: Util.alpha(Commons.Color.urgent, 0.6)
                   border.width: 1
                   Text {
                     id: emergencyText
                     anchors.centerIn: parent
                     text: card.ac ? Model.emergencyLabel(card.ac) : ""
-                    color: Color.urgent
+                    color: Commons.Color.urgent
                     font.family: Style.font.family
                     font.pixelSize: Style.font.bodySmall
                     font.bold: true
@@ -1107,7 +1108,7 @@ Panel {
                     var km = Model.distanceKm(root.home.lat, root.home.lon, p.lat, p.lon)
                     return Model.formatDistance(km, root.units) + " " + Model.compassPoint(Model.bearingDeg(root.home.lat, root.home.lon, p.lat, p.lon)) + " of you"
                   }
-                  color: Color.accent
+                  color: Commons.Color.accent
                   font.family: Style.font.family
                   font.pixelSize: Style.font.bodySmall
                 }
@@ -1256,8 +1257,8 @@ Panel {
                 anchors.verticalCenter: parent.verticalCenter
                 width: Style.space(6); height: width; radius: width / 2
                 color: !root.service ? root.dim
-                  : root.service.status === "error" ? Color.urgent
-                  : root.service.status === "ok" ? Color.accent : root.dim
+                  : root.service.status === "error" ? Commons.Color.urgent
+                  : root.service.status === "ok" ? Commons.Color.accent : root.dim
               }
               Text {
                 width: parent.width - Style.space(12)
