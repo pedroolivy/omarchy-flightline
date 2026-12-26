@@ -83,6 +83,12 @@ jobs:
         run: python -B -m unittest -v test_repo.ShaderTest.test_bakes_match_a_fresh_bake
         working-directory: tests/repo
         continue-on-error: true
+      # Syntax only: the other checks give 2,300 lines of warnings, because the shell's
+      # qs.* modules are not here. The time limit is for a duplicate id in Panel.qml,
+      # on which qmllint 6.12.1 never returns.
+      - name: Every shipped QML file parses
+        run: /usr/lib/qt6/bin/qmllint --only-explicit-categories --syntax error --syntax.duplicate-ids error *.qml
+        timeout-minutes: 2
       - name: The service finds a home, also after an offline start
         run: tests/service/run.sh
       - name: Render the globe, aircraft and dead reckoning
