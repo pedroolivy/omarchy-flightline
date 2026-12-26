@@ -203,8 +203,7 @@ Item {
   Binding { target: air; property: "revision"; value: root.service ? root.service.trafficRev : 0; when: root.active; restoreMode: Binding.RestoreNone }
 
   // ------------------------------------------------------------- route
-  // The selected flight's route, above the aircraft and below the labels. It
-  // replaces Globe's built-in arc, which stays off.
+  // The selected flight's route, above the aircraft and below the labels.
   readonly property bool routeShown: routeVisible && selectedPos !== null && Model.routeHasCoordinates(route)
   RouteArc {
     id: routeArc
