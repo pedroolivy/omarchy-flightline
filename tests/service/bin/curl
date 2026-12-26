@@ -5,7 +5,7 @@
 # that, fails like a name lookup offline. A file named after a host holds that
 # host's own answer instead: a status and the seconds of a Retry-After header.
 args=" $* "
-file= format=
+file='' format=''
 while [ $# -gt 1 ]; do
   case $1 in --output) file=$2 ;; --write-out) format=$2 ;; esac
   shift
