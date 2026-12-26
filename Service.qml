@@ -308,10 +308,18 @@ Item {
     var step = flightSteps[0]
     var url = flightStepUrl(step)
     var wait = hostWaitMs(url, lookupGapMs)
-    // Searches go to adsb.fi: same spacing as the feed, and not while it backs off.
-    if (Model.urlHost(url) === Model.SOURCE_HOSTS["adsb.fi"])
-      wait = Math.max(hostWaitMs(url, feedHostGapMs),
-                      Model.stampMs(sourceHealth["adsb.fi"].retryAtMs, Date.now(), Model.BACKOFF_MAX_MS) - Date.now())
+    // Searches go to adsb.fi: same spacing as the feed, and not while it backs
+    // off. Nobody watches a search for the hours that a spent quota takes.
+    if (Model.urlHost(url) === Model.SOURCE_HOSTS["adsb.fi"]) {
+      var backoff = Model.sourceRetryAtMs(sourceHealth["adsb.fi"], Date.now()) - Date.now()
+      if (backoff > Model.BACKOFF_MAX_MS) {
+        flightError = "Could not ask adsb.fi right now (rate limited)."
+        flightSteps = []
+        flightStatus = "notfound"
+        return
+      }
+      wait = Math.max(hostWaitMs(url, feedHostGapMs), backoff)
+    }
     if (wait > 0) {
       flightStepTimer.interval = wait
       flightStepTimer.restart()
@@ -443,10 +451,7 @@ Item {
   property bool forceNext: false
   property int requestSerial: 0
   property int failuresInRow: 0
-  property var sourceHealth: ({
-    "adsb.lol": { failures: 0, retryAtMs: 0 },
-    "adsb.fi": { failures: 0, retryAtMs: 0 }
-  })
+  property var sourceHealth: ({ "adsb.lol": Model.sourceOk(), "adsb.fi": Model.sourceOk() })
   // True from curl's start to the helper's end. Not Process.running: that is
   // still true inside onExited, where the next request gets scheduled.
   property bool fetching: false
@@ -540,11 +545,11 @@ Item {
     fetchProc.raw = raw
     fetchProc.serial = requestSerial
     fetchProc.startMs = Date.now()
-    // The body goes straight to tmpfs; only the status code comes back here.
+    // The body goes straight to tmpfs; only what classifyFetch reads comes back here.
     fetchProc.command = ["curl", "--silent", "--show-error", "--compressed",
                          "--proto", "=https", "--max-time", "15",
                          "--max-filesize", "16777216", "--create-dirs", "--output", raw,
-                         "--write-out", "%{http_code}", "--user-agent", userAgent, plan.url]
+                         "--write-out", "%{http_code} %header{retry-after}", "--user-agent", userAgent, plan.url]
     lastAttemptMs = Date.now()
     hostLastMs[plan.host] = lastAttemptMs
     forceNext = false
@@ -582,7 +587,7 @@ Item {
     onRunningChanged: if (!running && awaiting) {
       awaiting = false
       root.fetching = false
-      root.feedFailed(plan.source, { rateLimited: false, error: "curl is not installed" }, "")
+      root.feedFailed(plan.source, { rateLimited: false, retryAfterMs: 0, error: "curl is not installed" }, "")
     }
   }
 
@@ -624,7 +629,7 @@ Item {
         root.logFeed(feedProc.plan, false, 200, -1, "helper: " + (reason || "unreadable output"))
         // Exit 2 with a reason means the source sent garbage; anything else
         // is the helper's own fault and says nothing about the source.
-        if (exitCode === 2 && s && !s.ok) root.feedFailed(feedProc.plan.source, { rateLimited: false, error: reason }, "")
+        if (exitCode === 2 && s && !s.ok) root.feedFailed(feedProc.plan.source, { rateLimited: false, retryAfterMs: 0, error: reason }, "")
         else root.helperFailed(reason || "unreadable output")
         return
       }
@@ -652,14 +657,18 @@ Item {
   }
 
   function feedFailed(source, result, stderrText) {
-    var health = sourceHealth[source]
-    health.failures++
-    health.retryAtMs = Date.now() + Model.backoffMs(health.failures, Math.random())
+    sourceHealth[source] = Model.sourceFailed(sourceHealth[source], Date.now(), result.retryAfterMs, Math.random())
     failuresInRow++
-    // One hiccup with data on screen is not worth an error state.
-    if (trafficRev === 0 || failuresInRow >= 2) status = "error"
+    // One hiccup with data on screen is not worth an error state, nor is a
+    // source that has just handed over to a healthy one.
+    var next = planNow()
+    var handedOver = next && next.source !== source && sourceHealth[next.source].failures === 0
+    if (!handedOver && (trafficRev === 0 || failuresInRow >= 2)) status = "error"
     var reason = String(stderrText || "").trim().split("\n").pop().replace(/^curl: \(\d+\)\s*/, "")
-    errorText = (source + ": " + (result.rateLimited ? "busy, slowing down" : (reason || result.error))).slice(0, 120)
+    if (result.rateLimited)
+      reason = result.retryAfterMs > Model.BACKOFF_MAX_MS ? "busy, asked to wait " + Model.formatDuration(result.retryAfterMs / 1000)
+                                                          : "busy, slowing down"
+    errorText = (source + ": " + (reason || result.error)).slice(0, 120)
     schedule()
   }
 
@@ -676,9 +685,7 @@ Item {
 
   function acceptSummary(plan, sentHome, s) {
     logFeed(plan, true, 200, s.n, "")
-    var health = sourceHealth[plan.source]
-    health.failures = 0
-    health.retryAtMs = 0
+    sourceHealth[plan.source] = Model.sourceOk()
     failuresInRow = 0
     helperFailures = 0
     helperRetryAtMs = 0

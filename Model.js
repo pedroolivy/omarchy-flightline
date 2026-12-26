@@ -429,6 +429,7 @@ var HOST_GAP_MS = 3000               // between any two requests to one host
 var BACKOFF_MIN_MS = 5000
 var BACKOFF_MAX_MS = 120000
 var FALLBACK_AFTER = 3               // consecutive failures before the other source steps in
+var RETRY_AFTER_MAX_MS = 86400000    // the longest Retry-After taken at its word
 
 function feedMode(panelOpen) {
   return panelOpen ? "region" : "home"
@@ -483,19 +484,37 @@ function preferredSource(feedSource, mode) {
   return mode === "home" ? "adsb.fi" : "adsb.lol"
 }
 
+// A source's health, { failures, retryAtMs, waitMs }: its failures in a row,
+// when it may be asked again, and how long that wait was when it was set.
+// Only these two functions make one.
+function sourceOk() {
+  return { failures: 0, retryAtMs: 0, waitMs: 0 }
+}
+
+// `retryAfterMs` is the wait the source asked for (see classifyFetch).
+function sourceFailed(health, nowMs, retryAfterMs, rand) {
+  var failures = health.failures + 1
+  var waitMs = Math.max(backoffMs(failures, rand), retryAfterMs)
+  return { failures: failures, retryAtMs: nowMs + waitMs, waitMs: waitMs }
+}
+
+function sourceRetryAtMs(health, nowMs) {
+  return stampMs(health.retryAtMs, nowMs, health.waitMs)
+}
+
 // Which source to use next and the earliest time it may be asked. `health`
-// maps source → { failures, retryAtMs }. The preferred source (see
-// preferredSource) is used until it failed FALLBACK_AFTER times in a row;
-// after that the other one carries the feed and the preferred one is retried
-// whenever its own backoff runs out.
+// maps source → its health. The preferred source (see preferredSource) is
+// used until it failed FALLBACK_AFTER times in a row or asked for a wait that
+// no backoff reaches (a spent daily quota); after that the other one carries
+// the feed and the preferred one is retried whenever its own wait runs out.
 function chooseSource(health, nowMs, preferred) {
   var first = preferred === "adsb.fi" ? "adsb.fi" : "adsb.lol"
   var second = first === "adsb.lol" ? "adsb.fi" : "adsb.lol"
-  var a = health && health[first] || { failures: 0, retryAtMs: 0 }
-  var b = health && health[second] || { failures: 0, retryAtMs: 0 }
-  var aAtMs = stampMs(a.retryAtMs, nowMs, BACKOFF_MAX_MS)
-  var bAtMs = stampMs(b.retryAtMs, nowMs, BACKOFF_MAX_MS)
-  if (a.failures < FALLBACK_AFTER || nowMs >= aAtMs)
+  var a = health && health[first] || sourceOk()
+  var b = health && health[second] || sourceOk()
+  var aAtMs = sourceRetryAtMs(a, nowMs)
+  var bAtMs = sourceRetryAtMs(b, nowMs)
+  if ((a.failures < FALLBACK_AFTER && a.waitMs <= BACKOFF_MAX_MS) || nowMs >= aAtMs)
     return { source: first, atMs: Math.max(nowMs, aAtMs) }
   if (bAtMs <= aAtMs) return { source: second, atMs: Math.max(nowMs, bAtMs) }
   return { source: first, atMs: aAtMs }
@@ -536,14 +555,23 @@ function planFetch(s) {
   }
 }
 
-// How one curl run went. curl writes the HTTP status with --write-out;
-// "000" or a non-zero exit means the request never got an answer.
-function classifyFetch(exitCode, httpCodeText) {
-  var code = parseInt(String(httpCodeText || "").trim().slice(-3), 10) || 0
-  if (exitCode === 0 && code === 200) return { ok: true, code: 200, rateLimited: false, error: "" }
-  if (code === 429) return { ok: false, code: code, rateLimited: true, error: "rate limited" }
-  if (exitCode === 0 && code > 0) return { ok: false, code: code, rateLimited: false, error: "HTTP " + code }
-  return { ok: false, code: code, rateLimited: false, error: "no connection" }
+// How one curl run went. curl writes the HTTP status with --write-out, for
+// the feed also the Retry-After header ("429 28800"); "000" or a non-zero
+// exit means the request never got an answer. `retryAfterMs` is the wait that
+// a 429 asks for, 0 when it names none in whole seconds.
+function classifyFetch(exitCode, writtenOut) {
+  var m = /(\d{3})(?: (.*))?$/.exec(String(writtenOut || "").trim())
+  var code = m ? Number(m[1]) : 0
+  var result = { ok: false, code: code, rateLimited: false, retryAfterMs: 0, error: "no connection" }
+  if (exitCode === 0 && code === 200) {
+    result.ok = true
+    result.error = ""
+  } else if (code === 429) {
+    result.rateLimited = true
+    result.error = "rate limited"
+    if (/^\d+$/.test(m[2] || "")) result.retryAfterMs = Math.min(RETRY_AFTER_MAX_MS, Number(m[2]) * 1000)
+  } else if (exitCode === 0 && code > 0) result.error = "HTTP " + code
+  return result
 }
 
 // --------------------------------------------------- summary and meta

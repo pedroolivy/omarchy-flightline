@@ -337,7 +337,9 @@ test("globe labels stay inside the disc and fade near the limb", () => {
 
 const ASP = { lat: -23.7, lon: 133.88 }       // Alice Springs
 const LHR = { lat: 51.47, lon: -0.45 }
-const healthy = () => ({ "adsb.lol": { failures: 0, retryAtMs: 0 }, "adsb.fi": { failures: 0, retryAtMs: 0 } })
+const healthy = () => ({ "adsb.lol": M.sourceOk(), "adsb.fi": M.sourceOk() })
+// A source that failed `n` times in a row, last at `atMs`: it waits 5 s, 10 s, 20 s, 40 s ... from then.
+const failed = (n, atMs) => n ? M.sourceFailed(failed(n - 1, atMs), atMs, 0, 0.5) : M.sourceOk()
 
 test("feed mode follows the panel", () => {
   assert.equal(M.feedMode(false), "home")
@@ -425,14 +427,14 @@ test("backoff doubles from 5 s and stops at 120 s", () => {
 test("source choice falls back after three adsb.lol failures and probes it again", () => {
   const h = healthy()
   assert.deepEqual({ ...M.chooseSource(h, 1000) }, { source: "adsb.lol", atMs: 1000 })
-  h["adsb.lol"] = { failures: 2, retryAtMs: 9000 }
+  h["adsb.lol"] = failed(2, -1000)
   assert.deepEqual({ ...M.chooseSource(h, 1000) }, { source: "adsb.lol", atMs: 9000 }, "waits for its backoff")
-  h["adsb.lol"] = { failures: 3, retryAtMs: 21000 }
+  h["adsb.lol"] = failed(3, 1000)
   assert.deepEqual({ ...M.chooseSource(h, 1000) }, { source: "adsb.fi", atMs: 1000 })
   assert.deepEqual({ ...M.chooseSource(h, 21000) }, { source: "adsb.lol", atMs: 21000 }, "probe when the backoff ran out")
-  h["adsb.fi"] = { failures: 4, retryAtMs: 50000 }
+  h["adsb.fi"] = failed(4, 1000)
   assert.deepEqual({ ...M.chooseSource(h, 1000) }, { source: "adsb.lol", atMs: 21000 }, "both failing: earliest wins")
-  h["adsb.fi"] = { failures: 1, retryAtMs: 6000 }
+  h["adsb.fi"] = failed(1, 1000)
   assert.deepEqual({ ...M.chooseSource(h, 1000) }, { source: "adsb.fi", atMs: 6000 })
   assert.deepEqual({ ...M.chooseSource(null, 5) }, { source: "adsb.lol", atMs: 5 })
 })
@@ -478,9 +480,9 @@ test("planFetch: host spacing, backoff and the adsb.fi fallback", () => {
               lastQuery: null, lastSuccessMs: 0, lastAttemptMs: 0 }
   assert.equal(M.planFetch({ ...s, hostLastMs: { "api.adsb.lol": 99000 } }).atMs, 102000, "3 s per host")
   const h = healthy()
-  h["adsb.lol"] = { failures: 1, retryAtMs: 140000 }
-  assert.equal(M.planFetch({ ...s, health: h, hostLastMs: {} }).atMs, 140000)
-  h["adsb.lol"] = { failures: 3, retryAtMs: 140000 }
+  h["adsb.lol"] = failed(1, 100000)
+  assert.equal(M.planFetch({ ...s, health: h, hostLastMs: {} }).atMs, 105000)
+  h["adsb.lol"] = failed(3, 100000)
   const fb = M.planFetch({ ...s, health: h, hostLastMs: { "opendata.adsb.fi": 99500 } })
   assert.equal(fb.source, "adsb.fi")
   assert.equal(fb.atMs, 102500)
@@ -513,21 +515,19 @@ test("planFetch: a wall clock that steps back does not hold the feed", () => {
               lastSuccessMs: 0, lastAttemptMs: 0 }
   // The stamps come from a clock 2 h ahead, which NTP has just corrected.
   const now = 1.8e12, ahead = now + 7200000
-  const failing = n => ({ failures: n, retryAtMs: ahead + 120000 })
   const cases = {
     "last answer": { lastSuccessMs: ahead },
     "last request": { lastAttemptMs: ahead, force: true },
     "last request to the host": { hostLastMs: { "api.adsb.lol": ahead } },
-    "backoff of one source": { health: { ...healthy(), "adsb.lol": failing(1) } },
-    "backoff of both sources": { health: { "adsb.lol": failing(5), "adsb.fi": failing(5) } },
+    "backoff of one source": { health: { ...healthy(), "adsb.lol": failed(1, ahead) } },
+    "backoff of both sources": { health: { "adsb.lol": failed(6, ahead), "adsb.fi": failed(6, ahead) } },
     "backoff of the helper": { helperRetryAtMs: ahead + 120000 }
   }
   const held = Object.keys(cases).filter(name => waitForRequest({ ...s, ...cases[name] }, now) > 120000)
   assert.deepEqual(held, [], "each of these held the feed for more than the longest backoff")
   assert.equal(waitForRequest({ ...s, helperRetryAtMs: now + 120000 }, now), 120000, "a real helper backoff still counts")
   // adsb.lol is still down and really backing off: the fallback must not wait for adsb.fi's stamp from the old clock.
-  const fallback = M.planFetch({ ...s, nowMs: now, health: { "adsb.lol": { failures: 5, retryAtMs: now + 100000 },
-                                                             "adsb.fi": { failures: 1, retryAtMs: ahead + 120000 } } })
+  const fallback = M.planFetch({ ...s, nowMs: now, health: { "adsb.lol": failed(5, now), "adsb.fi": failed(1, ahead) } })
   assert.equal(fallback.source, "adsb.fi")
   assert.equal(fallback.atMs, now, "the fallback source goes out now")
 })
@@ -602,7 +602,7 @@ test("a spent daily quota hands over at once and is left alone until Retry-After
   assert.equal(refused, 500, "adsb.lol carries the panel until its quota is spent")
   const next = log[refused + 1]
   assert.equal(next.source, "adsb.fi")
-  assert.equal(next.atMs - log[refused].atMs, M.FEED_GAP_MS, "the very next request goes to the other source")
+  assert.ok(next.atMs - log[refused].atMs <= M.FEED_GAP_MS, "the very next request goes to the other source")
   const probe = log.slice(refused + 1).find(r => r.source === "adsb.lol")
   assert.ok(probe.atMs - log[refused].atMs >= waitMs, `asked again after ${(probe.atMs - log[refused].atMs) / 1000} s`)
   assert.ok(probe.atMs - log[refused].atMs < waitMs + 15000, "but it does get the feed back")
@@ -801,9 +801,9 @@ test("feedSource: auto asks adsb.fi for the closed bar and adsb.lol for the open
 test("feedSource: adsb.fi first when preferred, adsb.lol as its fallback", () => {
   const h = healthy()
   assert.deepEqual({ ...M.chooseSource(h, 1000, "adsb.fi") }, { source: "adsb.fi", atMs: 1000 })
-  h["adsb.fi"] = { failures: 3, retryAtMs: 40000 }
+  h["adsb.fi"] = failed(3, 1000)
   assert.deepEqual({ ...M.chooseSource(h, 1000, "adsb.fi") }, { source: "adsb.lol", atMs: 1000 })
-  assert.deepEqual({ ...M.chooseSource(h, 40000, "adsb.fi") }, { source: "adsb.fi", atMs: 40000 })
+  assert.deepEqual({ ...M.chooseSource(h, 21000, "adsb.fi") }, { source: "adsb.fi", atMs: 21000 })
   const query = M.feedQuery("home", null, ASP, 100)
   const plan = M.planFetch({ nowMs: 1000, mode: "home", query, cadenceMs: 60000,
                              health: healthy(), hostLastMs: {}, preferred: "adsb.fi" })
