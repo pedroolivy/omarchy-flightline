@@ -285,6 +285,16 @@ class FilesTest(unittest.TestCase):
                 with self.subTest(file=rel(f)):
                     json.loads(f.read_text())
 
+    def test_theme_colors_are_read_through_commons(self):
+        # Qt 6.12 added a Color to QtQuick that hides Omarchy's, so a bare
+        # Color.accent is undefined. The plugin marketplace checks for this too.
+        bare = re.compile(r"(?<![.\w$])Color\.[a-z]\w*")
+        found = [f"{rel(f)}:{n}: {m.group()}"
+                 for f in sorted(ROOT.glob("*.qml"))
+                 for n, line in enumerate(f.read_text().splitlines(), 1)
+                 for m in bare.finditer(line)]
+        self.assertEqual(found, [], "use Commons.Color (import qs.Commons as Commons)")
+
     def test_python_compiles(self):
         scripts = [f for f in self.files if f.suffix == ".py"
                    or f.read_bytes()[:30].startswith(b"#!/usr/bin/env python3")]
