@@ -373,6 +373,34 @@ test("adsb.fi only ever sees a small circle", () => {
   assert.equal(M.sourceQuery("adsb.fi", small, ASP), small)
 })
 
+test("no source is ever asked for more than 250 NM, however far the view reaches", () => {
+  const asked = /^https:\/\/(api\.adsb\.lol\/v2\/point\/|opendata\.adsb\.fi\/api\/v3\/lat\/)51\.4700\/(lon\/)?-0\.4500\/(dist\/)?(\d+)$/
+  for (const preferred of ["adsb.lol", "adsb.fi"])
+    for (const open of [true, false])
+      for (const radiusNm of [1, 50, 200, 218, 250, 251, 1500, 1501, 3000, 5404, 10800, Infinity]) {
+        const mode = M.feedMode(open, radiusNm)
+        const query = M.feedQuery(mode, { ...LHR, radiusNm }, LHR, radiusNm)
+        const plan = M.planFetch({ nowMs: 1000, mode, query, viewRadiusNm: radiusNm, centre: LHR, cadenceMs: 15000,
+                                   health: healthy(), hostLastMs: {}, preferred })
+        const [, , , , nm] = asked.exec(plan.url) || assert.fail(plan.url)
+        assert.ok(nm >= 1 && nm <= 250, `${preferred}, view of ${radiusNm} NM: ${plan.url}`)
+      }
+  for (const source of ["adsb.lol", "adsb.fi"])
+    assert.match(M.feedUrl(source, 0, 0, 10800), /\/250$/)
+})
+
+test("the whole globe in view keeps the circle at its centre live", () => {
+  const view = { ...LHR, radiusNm: 5404 }
+  const mode = M.feedMode(true, view.radiusNm)
+  const query = M.feedQuery(mode, view, ASP, 100)
+  assert.equal(mode, "region")
+  assert.deepEqual({ ...query }, { ...LHR, radiusNm: 250 })
+  const s = { nowMs: 100000, mode, query, viewRadiusNm: view.radiusNm, cadenceMs: 15000, health: healthy(), hostLastMs: {},
+              lastQuery: query, lastSuccessMs: 95000, lastAttemptMs: 94000 }
+  assert.equal(M.planFetch(s).atMs, 110000, "an answer for that circle waits for the cadence")
+  assert.equal(M.planFetch({ ...s, lastQuery: { ...ASP, radiusNm: 250 } }).atMs, 104000, "another place is asked for at once")
+})
+
 test("cadence and jitter", () => {
   assert.equal(M.cadenceMs("home", 0), 54000)
   assert.equal(M.cadenceMs("home", 1), 66000)
