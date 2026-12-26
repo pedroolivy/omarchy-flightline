@@ -220,6 +220,9 @@ Home is the widget's own setting, else Omarchy's weather location (geocoded
 when it is only a name), else an IP lookup at wttr.in. The shell often starts
 before the network is up, so while there is no home a failed lookup is retried
 with the same backoff (5 s → 120 s, jitter), the geocoding before the IP lookup.
+The IP lookup runs only when the geocoding gave no answer. Nothing is looked up
+before the bar widget has handed over its settings (`settings` is `null` until
+then): a saved home is in them, and it needs no lookup.
 
 ## Service API (what Panel/BarWidget/GlobeView may use)
 
@@ -240,7 +243,7 @@ none), `emergencies`, `lastUpdateMs`, `lastQuery {lat, lon, radiusNm}`,
 (the sentence to show instead of "not in the air" when a lookup of this search
 got no answer: no network, HTTP 429, 5xx; else ""), `flightQuery`, `locating`,
 `locateError`, `timeZone`, `version`, `settings` (the widget's `shell.json`
-entry), and two that `omarchy-shell flightline status` reports: `sourceHealth`
+entry, `null` until the widget sets it), and two that `omarchy-shell flightline status` reports: `sourceHealth`
 (source → `{failures, retryAtMs}`) and `feedLog` (the last 12 feed requests,
 `{atMs, source, mode, nm, ok, code, ms, n, error}`, never a centre).
 

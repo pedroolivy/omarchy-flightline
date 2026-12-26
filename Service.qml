@@ -39,8 +39,10 @@ Item {
     return decodeURIComponent(url.toString().replace(/^file:\/\//, ""))
   }
 
-  // Inline shell.json entry of the bar widget, pushed in by BarWidget.qml.
-  property var settings: ({})
+  // Inline shell.json entry of the bar widget, pushed in by BarWidget.qml. It is
+  // null until then: a saved home may be in it, so no location is looked up yet.
+  property var settings: null
+  onSettingsChanged: Qt.callLater(lookUpHome)
   function setting(name, fallback) {
     var v = settings ? settings[name] : undefined
     return v === undefined || v === null || v === "" ? fallback : v
@@ -129,10 +131,7 @@ Item {
     onLoadFailed: root.omarchyLocation = Model.parseOmarchyLocation("")
   }
 
-  onOmarchyLocationChanged: {
-    geocodeOmarchyName()
-    Qt.callLater(ensureFallbackLocation)
-  }
+  onOmarchyLocationChanged: Qt.callLater(lookUpHome)
 
   // Looks up a weather location that is only a name; false when there is none to look up.
   function geocodeOmarchyName() {
@@ -148,7 +147,8 @@ Item {
   }
 
   function lookUpHome() {
-    if (!hasHome && !geocodeOmarchyName()) ensureFallbackLocation()
+    if (settings === null || hasHome) return
+    if (!geocodeOmarchyName()) ensureFallbackLocation()
   }
 
   // The shell often starts before the network is up, so a failed lookup is
@@ -229,7 +229,6 @@ Item {
 
   function clearHome() {
     saveHome("", NaN, NaN, "", 0)
-    Qt.callLater(lookUpHome)
   }
 
   // ------------------------------------------------------------ place search
@@ -857,7 +856,7 @@ Item {
     interval: 1500
     onTriggered: {
       omarchyLocationFile.reload()
-      root.ensureFallbackLocation()
+      root.lookUpHome()
     }
   }
 }

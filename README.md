@@ -100,7 +100,7 @@ table, "the feed" is whichever of the two carries the traffic at that moment.
 | [adsbdb](https://www.adsbdb.com) | The callsigns of the aircraft you select and of the closest three in the panel's list, for their routes. The airline code of a flight number such as LA 3054 | While the panel is open |
 | [Open-Meteo](https://open-meteo.com) | The text in the search box, also when it is a flight | While you type |
 | Open-Meteo | The name of your Omarchy weather location | When that location has a name but no coordinates |
-| [wttr.in](https://wttr.in) | Only your IP address, to estimate where you are | While no location is known, including during the lookup of a weather location's name |
+| [wttr.in](https://wttr.in) | Only your IP address, to estimate where you are | While no location is known: you saved none, and Omarchy's weather settings have none or one whose name could not be looked up |
 | [BeaconDB](https://beacondb.net) | The hardware addresses, signal strengths and frequencies of up to 40 Wi-Fi access points nearby. Network names are not sent, and networks named `…_nomap` or `…_optout` are left out | When you press the Wi-Fi button |
 
 Every service also sees your IP address and the user agent
