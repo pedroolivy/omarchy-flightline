@@ -449,6 +449,11 @@ Item {
     Qt.callLater(layoutLabels)
   }
   onSelectedHexChanged: {
+    // The last aircraft's row and place say nothing about this one, which the
+    // feed may not have heard yet.
+    selectedIndex = -1
+    selectedRow = null
+    selectedPos = null
     resolveSelection()
     Qt.callLater(layoutLabels)
   }
@@ -941,12 +946,7 @@ Item {
   }
 
   function resolveSelection() {
-    if (!selectedHex) {
-      selectedIndex = -1
-      selectedRow = null
-      selectedPos = null
-      return
-    }
+    if (!selectedHex) return
     var p = prepared()
     if (!p) return                         // keep the last answer until meta lines up
     var k = p.meta.hex.indexOf(selectedHex)
