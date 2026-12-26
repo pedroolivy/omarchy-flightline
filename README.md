@@ -88,11 +88,24 @@ Scripting: `omarchy-shell flightline status | track <flight> | view <lat,lon,nm>
 ## Data and privacy
 
 Positions come from community ADS-B networks ([adsb.lol](https://adsb.lol)
-and [adsb.fi](https://adsb.fi)), so coverage is thin in some regions. Flightline
-sends the area you look at to the feed (no location at all for the world
-view), a callsign to [adsbdb](https://www.adsbdb.com) for routes, and your
-searches to the geocoder. Nothing is stored beyond your `shell.json` entry and
-two temporary files on tmpfs.
+and [adsb.fi](https://adsb.fi)), so coverage is thin in some regions. In the
+table, "the feed" is whichever of the two carries the traffic at that moment.
+
+| Service | What it gets | When |
+|---------|--------------|------|
+| The feed | Your home location, to 4 decimals (about 11 m), and the bar radius | About once a minute while the panel is closed |
+| The feed | The centre and radius of the view. The view starts at your home, and Look up always asks around your home | About every 15 seconds while the panel is open, and when you move the globe |
+| The feed | A circle around the whole Earth, the same for everyone. When adsb.fi carries the feed or `wideQueries` is `false`, the centre of the view instead | About once a minute in the world view |
+| adsb.fi | The callsign, registration or hex | When you search for a flight |
+| [adsbdb](https://www.adsbdb.com) | The callsigns of the aircraft you select and of the closest three in the panel's list, for their routes. The airline code of a flight number such as LA 3054 | While the panel is open |
+| [Open-Meteo](https://open-meteo.com) | The text in the search box, also when it is a flight | While you type |
+| Open-Meteo | The name of your Omarchy weather location | When that location has a name but no coordinates |
+| [wttr.in](https://wttr.in) | Only your IP address, to estimate where you are | While no location is known, including during the lookup of a weather location's name |
+| [BeaconDB](https://beacondb.net) | The hardware addresses, signal strengths and frequencies of up to 40 Wi-Fi access points nearby. Network names are not sent, and networks named `…_nomap` or `…_optout` are left out | When you press the Wi-Fi button |
+
+Every service also sees your IP address and the user agent
+`Flightline/<version>`. Nothing is stored beyond your `shell.json` entry and
+temporary files on tmpfs.
 
 ## Dependencies
 
