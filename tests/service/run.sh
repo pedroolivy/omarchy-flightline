@@ -1,9 +1,9 @@
 #!/bin/sh
-# Start the real Service.qml in a real Quickshell (no window, a fake curl, a
-# throwaway HOME) and check that it finds a home location, and what it says
-# after a flight search.
+# Start the real Service.qml in a real Quickshell (no window, a fake curl and
+# Wi-Fi helper, a throwaway HOME) and check that it finds a home location, what
+# it says after a flight search, and that a late Wi-Fi answer changes nothing.
 #
-#   tests/service/run.sh             needs quickshell; about 15 s, no request leaves the machine
+#   tests/service/run.sh             needs quickshell; about 20 s, no request leaves the machine
 #
 # The offline cases start with no network, which comes up 3 s later (shell.qml).
 # A number instead of "online" is the HTTP status that every host answers with.
@@ -13,6 +13,8 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM
 status=0
+# A copy, because the service starts the Wi-Fi helper that lies next to it.
+cp "$here/../../Service.qml" "$here/../../Model.js" "$here/bin/flightline-locate" "$tmp"
 
 run() {  # run <case> <online|offline|HTTP status> <result to expect> [weather.json]
   dir=$tmp/$1
@@ -23,13 +25,15 @@ run() {  # run <case> <online|offline|HTTP status> <result to expect> [weather.j
   [ -z "${4:-}" ] || printf '%s\n' "$4" > "$weather/weather.json"
   [ "$2" = offline ] || printf '%s' "${2#online}" > "$dir/online"
   env -i PATH="$here/bin:$PATH" HOME="$dir/home" XDG_RUNTIME_DIR="$dir/run" TEST_DIR="$dir" CASE="$1" \
-    SERVICE="$here/../../Service.qml" LC_ALL=C.UTF-8 QT_QPA_PLATFORM=offscreen \
+    SERVICE="$tmp/Service.qml" LC_ALL=C.UTF-8 QT_QPA_PLATFORM=offscreen \
     timeout 40 quickshell -p "$here/shell.qml" > "$dir/out.log" 2>&1 || true
   result=$(sed -n 's/^.*RESULT //p' "$dir/out.log")
   # An offline case proves nothing unless a lookup failed first.
   if [ "$2" = offline ] && [ -n "$result" ] && ! grep -q '^refused' "$dir/curl.log"; then
     result="no lookup was refused while offline"
   fi
+  # Nor does a Wi-Fi case whose helper has not answered.
+  case $1 in wifi*) grep -q '^located' "$dir/curl.log" || result="no answer from the Wi-Fi helper" ;; esac
   case $result in
     "$3 after "*) echo "ok   $1: $result" ;;
     *)
@@ -48,4 +52,8 @@ run flight-offline offline "flight notfound, could not ask"
 run flight-rate-limited 429 "flight notfound, could not ask"
 run airline-unknown 404 "flight notfound"
 run airline-outage 503 "flight notfound, could not ask"
+run wifi online "home from wifi"
+run wifi-then-city online "home from manual"
+run wifi-then-cancel online "home from ip"
+run wifi-then-cancel-then-wifi online "home from wifi"
 exit $status

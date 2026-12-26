@@ -4,7 +4,7 @@ import Quickshell.Io
 
 // One case of tests/service/run.sh: load the service, bring the network up,
 // report how the flight search ended or the first home it finds (or that it
-// found none) and quit.
+// found none) and quit. A Wi-Fi case reports the home it ends up with.
 ShellRoot {
   id: test
 
@@ -13,6 +13,8 @@ ShellRoot {
   readonly property int onlineAfterMs: 3000
   // Past the second backed-off retry, which comes 17.3 s in at the latest.
   readonly property int deadlineMs: 20000
+  // The fake Wi-Fi helper answers in a few ms.
+  readonly property int wifiSettledMs: 2000
 
   readonly property string name: Quickshell.env("CASE")
   property double startMs: 0
@@ -31,6 +33,13 @@ ShellRoot {
       if (test.name.startsWith("flight-")) item.findFlight("TAM3054")
       // Only adsbdb can turn this airline into a callsign prefix.
       else if (test.name.startsWith("airline-")) item.findFlight("ZZ 3054")
+      else if (test.name.startsWith("wifi")) {
+        // All in one go, so the helper always answers after the last click.
+        item.locateWithWifi()
+        if (test.name === "wifi-then-city") item.saveHome("City", 5.5, 6.5, "manual", 0)
+        if (test.name.startsWith("wifi-then-cancel")) item.cancelLocate()
+        if (test.name === "wifi-then-cancel-then-wifi") item.locateWithWifi()
+      }
     }
   }
 
@@ -51,6 +60,7 @@ ShellRoot {
     onTriggered: {
       var s = service.item
       if (!s) Qt.quit()
+      else if (test.name.startsWith("wifi") && Date.now() - test.startMs < test.wifiSettledMs) return
       else if (s.flightStatus) {
         if (s.flightStatus !== "searching") test.report("flight " + s.flightStatus + (s.flightError ? ", could not ask" : ""))
       } else if (s.hasHome) test.report("home from " + s.home.source)
