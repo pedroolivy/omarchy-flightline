@@ -30,6 +30,13 @@ function numberOr(value, fallback) {
   return finite(n) ? n : fallback
 }
 
+// `omarchy bar set <id> <key> false` stores the string "false".
+function boolOr(value, fallback) {
+  if (value === true || value === "true") return true
+  if (value === false || value === "false") return false
+  return fallback
+}
+
 function wrapLon(lon) {
   if (lon >= -180 && lon <= 180) return lon
   var wrapped = ((lon + 180) % 360 + 360) % 360 - 180

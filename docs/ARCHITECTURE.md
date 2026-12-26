@@ -205,9 +205,10 @@ reported as the helper's, backs off the same way, and is never counted
 against the source. Settings: `feedSource` (`adsb.lol` | `adsb.fi`, the
 preferred source; v0.1's `dataSource` key is ignored because v0.1 saved
 `adsb.fi` on every entry) and `wideQueries` (`false` holds adsb.lol to
-250 NM too). Polling does not pause while the screen is locked (no cheap
-signal for third-party plugins); never poll world mode while the panel is
-closed.
+250 NM too). Every on/off setting takes a boolean or the string "true" or
+"false", which is what `omarchy bar set` stores without `--json`. Polling
+does not pause while the screen is locked (no cheap signal for third-party
+plugins); never poll world mode while the panel is closed.
 
 Home is the widget's own setting, else Omarchy's weather location (geocoded
 when it is only a name), else an IP lookup at wttr.in. The shell often starts

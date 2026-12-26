@@ -82,13 +82,13 @@ Panel {
   readonly property real overheadNm: service ? service.nearbyRadiusNm : 100
   property bool positioned: false
   property string lens: "globe"             // globe | lookup
-  readonly property bool showLabels: setting("showLabels", true) !== false
-  readonly property bool showGraticule: setting("showGraticule", true) !== false
-  readonly property bool showNight: setting("showNight", true) !== false
-  readonly property bool showLights: setting("showLights", true) !== false
-  readonly property bool showRelief: setting("showRelief", true) !== false
-  readonly property bool showTrails: setting("showTrails", true) !== false
-  readonly property bool showStars: setting("showStars", true) !== false
+  readonly property bool showLabels: Model.boolOr(setting("showLabels", true), true)
+  readonly property bool showGraticule: Model.boolOr(setting("showGraticule", true), true)
+  readonly property bool showNight: Model.boolOr(setting("showNight", true), true)
+  readonly property bool showLights: Model.boolOr(setting("showLights", true), true)
+  readonly property bool showRelief: Model.boolOr(setting("showRelief", true), true)
+  readonly property bool showTrails: Model.boolOr(setting("showTrails", true), true)
+  readonly property bool showStars: Model.boolOr(setting("showStars", true), true)
 
   // The globe's clock: moves only when something on screen moved.
   readonly property double nowMs: globe.nowMs

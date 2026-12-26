@@ -50,7 +50,7 @@ Item {
   // "feedSource", not v0.1's "dataSource": that one was saved as "adsb.fi"
   // on every v0.1 entry and would hold every v2 request to 250 NM.
   readonly property string feedSource: String(setting("feedSource", "adsb.lol")) === "adsb.fi" ? "adsb.fi" : "adsb.lol"
-  readonly property bool wideQueries: setting("wideQueries", true) !== false
+  readonly property bool wideQueries: Model.boolOr(setting("wideQueries", true), true)
   readonly property string units: Model.resolveUnits(String(setting("units", "auto")), Qt.locale().name, timeZone)
 
   // "auto" units follow the system clock's zone (see Model.resolveUnits).
