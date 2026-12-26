@@ -1,0 +1,52 @@
+#!/bin/sh
+# The curl that tests/service/run.sh puts first in PATH: it never opens a
+# connection. The services below answer once $TEST_DIR/online exists, with the
+# HTTP status in that file (empty: 200); any other host, and every host before
+# that, fails like a name lookup offline. A file named after a host holds that
+# host's own answer instead: a status and the seconds of a Retry-After header.
+args=" $* "
+file='' format=''
+while [ $# -gt 1 ]; do
+  case $1 in --output) file=$2 ;; --write-out) format=$2 ;; esac
+  shift
+done
+url=$1                                        # the URL is the last argument
+answer=
+case $url in
+  https://wttr.in/*)
+    answer='{"nearest_area": [{"latitude": "1.5", "longitude": "2.5", "areaName": [{"value": "Area"}]}]}' ;;
+  https://geocoding-api.open-meteo.com/*)
+    answer='{"results": [{"name": "Town", "latitude": 3.5, "longitude": 4.5}]}' ;;
+  https://opendata.adsb.fi/api/v2/callsign/*)
+    answer='{"ac": []}' ;;
+  https://api.adsbdb.com/v0/airline/*)
+    answer='{"response": []}' ;;
+  https://api.adsb.lol/v2/point/*|https://opendata.adsb.fi/api/v3/lat/*)
+    answer='{"ac": [{"hex": "abcdef", "flight": "TEST1", "lat": 5.6, "lon": 6.6, "alt_baro": 30000, "gs": 400, "track": 90}]}' ;;
+esac
+if [ -n "$answer" ] && [ -e "$TEST_DIR/online" ]; then
+  host=${url#https://}
+  own=$TEST_DIR/${host%%/*}
+  [ -e "$own" ] || own=$TEST_DIR/online
+  read -r code retry < "$own" || true
+  code=${code:-200}
+  echo "answered $code $url" >> "$TEST_DIR/curl.log"
+  # A feed request: the body goes to a file and the status to stdout.
+  if [ -n "$file" ]; then
+    mkdir -p "${file%/*}"                     # --create-dirs
+    echo "$answer" > "$file"
+    echo "$format" | sed "s/%{http_code}/$code/; s/%header{retry-after}/$retry/"
+    exit 0
+  fi
+  # With --fail an HTTP error fails the run; without it (Service.curlArgs
+  # withStatus) the status goes to stderr.
+  case $args in
+    *" --fail "*) [ "$code" = 200 ] || { echo "curl: (22) The requested URL returned error: $code" >&2; exit 22; } ;;
+    *) printf '%s' "$code" >&2 ;;
+  esac
+  [ "$code" != 200 ] || echo "$answer"
+  exit 0
+fi
+echo "refused $url" >> "$TEST_DIR/curl.log"
+echo "curl: (6) Could not resolve host" >&2
+exit 6

@@ -9,8 +9,8 @@ import "Model.js" as Model
 //
 // Responsibilities:
 //   - resolve the home location (own setting → Omarchy weather location → IP)
-//   - schedule ADS-B requests for the overhead circle, the panel's view or
-//     the whole world (docs/ARCHITECTURE.md "Feed scheduling")
+//   - schedule ADS-B requests for the overhead circle or the panel's view
+//     (docs/ARCHITECTURE.md "Feed scheduling")
 //   - hand each answer to flightline-feed, which turns it into the GPU data
 //     texture and a small summary, so no large JSON is parsed here
 //   - a callsign → route cache, city search, flight search, Wi-Fi lookup
@@ -39,8 +39,10 @@ Item {
     return decodeURIComponent(url.toString().replace(/^file:\/\//, ""))
   }
 
-  // Inline shell.json entry of the bar widget, pushed in by BarWidget.qml.
-  property var settings: ({})
+  // Inline shell.json entry of the bar widget, pushed in by BarWidget.qml. It is
+  // null until then: a saved home may be in it, so no location is looked up yet.
+  property var settings: null
+  onSettingsChanged: Qt.callLater(lookUpHome)
   function setting(name, fallback) {
     var v = settings ? settings[name] : undefined
     return v === undefined || v === null || v === "" ? fallback : v
@@ -48,9 +50,8 @@ Item {
 
   readonly property real nearbyRadiusNm: Model.clamp(Model.numberOr(setting("nearbyRadiusNm", 100), 100), 5, Model.MAX_RADIUS_NM)
   // "feedSource", not v0.1's "dataSource": that one was saved as "adsb.fi"
-  // on every v0.1 entry and would hold every v2 request to 250 NM.
-  readonly property string feedSource: String(setting("feedSource", "adsb.lol")) === "adsb.fi" ? "adsb.fi" : "adsb.lol"
-  readonly property bool wideQueries: setting("wideQueries", true) !== false
+  // on every v0.1 entry, whether the user chose it or not.
+  readonly property string feedSource: String(setting("feedSource", "auto"))
   readonly property string units: Model.resolveUnits(String(setting("units", "auto")), Qt.locale().name, timeZone)
 
   // "auto" units follow the system clock's zone (see Model.resolveUnits).
@@ -71,7 +72,8 @@ Item {
   readonly property int feedHostGapMs: 3000      // the feed hosts, also for flight search
 
   function hostWaitMs(url, gapMs) {
-    var last = hostLastMs[Model.urlHost(url)] || 0
+    // A stamp ahead of now comes from a clock that has since stepped back.
+    var last = Model.stampMs(hostLastMs[Model.urlHost(url)], Date.now(), 0)
     return Math.max(0, last + gapMs - Date.now())
   }
 
@@ -98,7 +100,7 @@ Item {
   property var omarchyLocation: ({ name: "", lat: NaN, lon: NaN })
   property var omarchyGeocoded: null   // coordinates for a name-only weather location
   property var ipLocation: null
-  property bool ipLookupFailed: false
+  property int locationFailures: 0       // failed IP lookups in a row while there is no home
 
   function resolveHome() {
     var lat = Model.numberOr(setting("homeLat", NaN), NaN)
@@ -128,20 +130,41 @@ Item {
     onLoadFailed: root.omarchyLocation = Model.parseOmarchyLocation("")
   }
 
-  onOmarchyLocationChanged: {
+  onOmarchyLocationChanged: Qt.callLater(lookUpHome)
+
+  // Looks up a weather location that is only a name; false when there is none to look up.
+  function geocodeOmarchyName() {
     var o = omarchyLocation
-    if (o.name && !Model.isValidLatLon(o.lat, o.lon)
-        && !(omarchyGeocoded && omarchyGeocoded.query === o.name) && !nameGeocodeProc.running) {
+    if (!o.name || Model.isValidLatLon(o.lat, o.lon)
+        || (omarchyGeocoded && omarchyGeocoded.query === o.name)) return false
+    if (!nameGeocodeProc.running) {
       nameGeocodeProc.query = o.name
       nameGeocodeProc.command = curlArgs(geocodeUrl(o.name, 1), 8)
       nameGeocodeProc.running = true
     }
-    Qt.callLater(ensureFallbackLocation)
+    return true
+  }
+
+  function lookUpHome() {
+    if (settings === null || hasHome) return
+    if (!geocodeOmarchyName()) ensureFallbackLocation()
+  }
+
+  // The shell often starts before the network is up, so a failed lookup is
+  // tried again until there is a home.
+  Timer {
+    id: locationRetryTimer
+    onTriggered: root.lookUpHome()
+  }
+  onHasHomeChanged: {
+    locationFailures = 0
+    locationRetryTimer.stop()
   }
 
   function ensureFallbackLocation() {
-    if (hasHome || ipLookupFailed || ipProc.running) return
-    // Same service Omarchy's weather panel uses for its auto-detect.
+    if (hasHome || ipProc.running || locationRetryTimer.running) return
+    // wttr.in places the IP address. Omarchy's weather panel asks
+    // geo.omarchy.org first and falls back to this lookup.
     ipProc.command = curlArgs("https://wttr.in/?format=j1", 15)
     ipProc.running = true
   }
@@ -155,8 +178,7 @@ Item {
         var rows = Model.parseGeocoding(text)
         if (rows.length > 0)
           root.omarchyGeocoded = { query: nameGeocodeProc.query, lat: rows[0].lat, lon: rows[0].lon }
-        else
-          Qt.callLater(root.ensureFallbackLocation)
+        Qt.callLater(root.ensureFallbackLocation)
       }
     }
   }
@@ -168,7 +190,11 @@ Item {
       onStreamFinished: {
         var area = Model.parseWttrArea(text)
         if (area) root.ipLocation = area
-        else root.ipLookupFailed = true
+        else if (!root.hasHome) {
+          root.locationFailures++
+          locationRetryTimer.interval = Model.backoffMs(root.locationFailures, Math.random())
+          locationRetryTimer.start()
+        }
       }
     }
   }
@@ -177,6 +203,7 @@ Item {
   // are inline on the entry (shell/README.md "Storage rules"), so this writes
   // the whole entry back with the location keys replaced.
   function saveHome(name, lat, lon, source, accuracyM) {
+    homeSerial++
     var next = {}
     for (var k in settings) if (k !== "id") next[k] = settings[k]
     if (Model.isValidLatLon(lat, lon)) {
@@ -201,7 +228,6 @@ Item {
 
   function clearHome() {
     saveHome("", NaN, NaN, "", 0)
-    if (!Model.isValidLatLon(omarchyLocation.lat, omarchyLocation.lon)) Qt.callLater(ensureFallbackLocation)
   }
 
   // ------------------------------------------------------------ place search
@@ -251,6 +277,7 @@ Item {
   // one at a time, spaced per host, and stop at the first aircraft found.
   property var flightResults: []
   property string flightStatus: ""     // "" | searching | found | notfound
+  property string flightError: ""      // a lookup of this search got no answer, so "notfound" proves nothing
   property string flightQuery: ""
   property var flightSteps: []
   property int flightSerial: 0
@@ -260,6 +287,7 @@ Item {
     flightSerial++
     flightQuery = String(text || "").trim()
     flightResults = []
+    flightError = ""
     flightSteps = lookups
     flightStatus = lookups.length ? "searching" : ""
     flightStepTimer.stop()
@@ -280,9 +308,18 @@ Item {
     var step = flightSteps[0]
     var url = flightStepUrl(step)
     var wait = hostWaitMs(url, lookupGapMs)
-    // Searches go to adsb.fi: same spacing as the feed, and not while it backs off.
-    if (Model.urlHost(url) === Model.SOURCE_HOSTS["adsb.fi"])
-      wait = Math.max(hostWaitMs(url, feedHostGapMs), sourceHealth["adsb.fi"].retryAtMs - Date.now())
+    // Searches go to adsb.fi: same spacing as the feed, and not while it backs
+    // off. Nobody watches a search for the hours that a spent quota takes.
+    if (Model.urlHost(url) === Model.SOURCE_HOSTS["adsb.fi"]) {
+      var backoff = Model.sourceRetryAtMs(sourceHealth["adsb.fi"], Date.now()) - Date.now()
+      if (backoff > Model.BACKOFF_MAX_MS) {
+        flightError = "Could not ask adsb.fi right now (rate limited)."
+        flightSteps = []
+        flightStatus = "notfound"
+        return
+      }
+      wait = Math.max(hostWaitMs(url, feedHostGapMs), backoff)
+    }
     if (wait > 0) {
       flightStepTimer.interval = wait
       flightStepTimer.restart()
@@ -291,7 +328,7 @@ Item {
     flightSteps = flightSteps.slice(1)
     flightProc.serial = flightSerial
     flightProc.step = step
-    flightProc.command = curlArgs(url, step.kind === "iata" ? 8 : 10)
+    flightProc.command = curlArgs(url, step.kind === "iata" ? 8 : 10, true)
     flightProc.running = true
   }
 
@@ -305,6 +342,7 @@ Item {
     property int serial: 0
     property var step: null
     stdout: StdioCollector { id: flightOut; waitForEnd: true }
+    stderr: StdioCollector { id: flightErr; waitForEnd: true }
     onExited: function(exitCode) {
       if (flightProc.serial !== root.flightSerial) {
         // A newer search started while this one ran.
@@ -312,12 +350,15 @@ Item {
         return
       }
       var step = flightProc.step
-      if (step && step.kind === "iata") {
-        var prefixes = exitCode === 0 ? Model.parseAirlinePrefixes(flightOut.text, step.airline)
-                                      : Model.parseAirlinePrefixes("", step.airline)
+      var result = Model.classifyFetch(exitCode, flightErr.text)
+      // A 404 is an answer: there is no such airline or aircraft.
+      if (!result.ok && result.code !== 404)
+        root.flightError = "Could not ask " + (step.kind === "iata" ? "adsbdb" : "adsb.fi") + " right now (" + result.error + ")."
+      if (step.kind === "iata") {
+        var prefixes = Model.parseAirlinePrefixes(result.ok ? flightOut.text : "", step.airline)
         var expanded = prefixes.map(function(p) { return { kind: "callsign", value: p + step.number } })
         root.flightSteps = expanded.concat(root.flightSteps)
-      } else if (exitCode === 0) {
+      } else if (result.ok) {
         var parsed = Model.parseFeed(flightOut.text, Date.now())
         if (parsed.ok && parsed.aircraft.length) root.flightResults = parsed.aircraft.slice(0, 5)
       }
@@ -328,20 +369,31 @@ Item {
   // -------------------------------------------------------------- Wi-Fi
 
   property string locateError: ""
-  readonly property bool locating: locateProc.running
+  readonly property bool locating: locateProc.running && locateProc.serial === homeSerial
+  // Goes up with every saved home and every Cancel: a Wi-Fi answer asked for
+  // before that must not replace the newer choice.
+  property int homeSerial: 0
 
   function locateWithWifi() {
+    // A cancelled lookup that still runs asks the same question: take its answer.
+    locateProc.serial = homeSerial
     if (locateProc.running) return
     locateError = ""
     locateProc.command = [locatePath]
     locateProc.running = true
   }
 
+  function cancelLocate() {
+    homeSerial++
+  }
+
   Process {
     id: locateProc
+    property int serial: 0
     stdout: StdioCollector { id: locateOut; waitForEnd: true }
     stderr: StdioCollector { id: locateErr; waitForEnd: true }
     onExited: function(exitCode) {
+      if (locateProc.serial !== root.homeSerial) return
       var fix = exitCode === 0 ? Model.parseLocate(locateOut.text) : null
       if (!fix) {
         var reason = String(locateErr.text || "").trim().split("\n").pop()
@@ -368,7 +420,7 @@ Item {
     panelOpen = list.length > 0
   }
   property var view: null               // { lat, lon, radiusNm } visible circle
-  readonly property string mode: Model.feedMode(panelOpen, view ? view.radiusNm : NaN)
+  readonly property string mode: Model.feedMode(panelOpen)
   readonly property var wantedQuery: Model.feedQuery(mode, panelOpen ? view : null, home, nearbyRadiusNm)
 
   property string status: "idle"        // idle | loading | ok | error
@@ -386,7 +438,6 @@ Item {
   property real maxGs: 0
   property var summary: null
   property int airborneCount: -1
-  property int worldCount: -1            // airborne total of the last world answer
   property var emergencies: []
   property int nearbyCount: -1           // -1 = unknown
   property double nearbyMs: 0            // when nearbyCount was last true
@@ -400,10 +451,7 @@ Item {
   property bool forceNext: false
   property int requestSerial: 0
   property int failuresInRow: 0
-  property var sourceHealth: ({
-    "adsb.lol": { failures: 0, retryAtMs: 0 },
-    "adsb.fi": { failures: 0, retryAtMs: 0 }
-  })
+  property var sourceHealth: ({ "adsb.lol": Model.sourceOk(), "adsb.fi": Model.sourceOk() })
   // True from curl's start to the helper's end. Not Process.running: that is
   // still true inside onExited, where the next request gets scheduled.
   property bool fetching: false
@@ -434,13 +482,12 @@ Item {
   // A smaller circle is still "covered" by the last answer, but its count is not.
   onNearbyRadiusNmChanged: refresh()
   onPanelOpenChanged: {
-    // The parsed world meta is the biggest thing Flightline holds; drop it.
+    // The parsed meta is the biggest thing Flightline holds; drop it.
     if (!panelOpen) releaseMeta()
     Qt.callLater(schedule)
   }
-  // Switching source or wide queries applies to the next request.
+  // Switching source applies to the next request.
   onFeedSourceChanged: Qt.callLater(schedule)
-  onWideQueriesChanged: Qt.callLater(schedule)
 
   function planNow() {
     return Model.planFetch({
@@ -448,7 +495,6 @@ Item {
       mode: mode,
       query: wantedQuery,
       viewRadiusNm: panelOpen && view ? view.radiusNm : NaN,
-      centre: panelOpen && view ? view : (hasHome ? home : null),
       lastQuery: lastQuery,
       lastSuccessMs: lastSuccessMs,
       lastAttemptMs: lastAttemptMs,
@@ -456,8 +502,8 @@ Item {
       force: forceNext,
       health: sourceHealth,
       hostLastMs: hostLastMs,
-      preferred: feedSource,
-      wide: wideQueries
+      helperRetryAtMs: helperRetryAtMs,
+      preferred: Model.preferredSource(feedSource, mode)
     })
   }
 
@@ -476,7 +522,7 @@ Item {
       if (status === "loading") status = "idle"
       return
     }
-    feedTimer.interval = Math.max(0, Math.max(plan.atMs, helperRetryAtMs) - Date.now())
+    feedTimer.interval = Math.max(0, plan.atMs - Date.now())
     feedTimer.restart()
   }
 
@@ -489,22 +535,21 @@ Item {
     if (fetching) return
     var plan = planNow()
     if (!plan) return
-    if (Math.max(plan.atMs, helperRetryAtMs) > Date.now() + 50) {
+    if (plan.atMs > Date.now() + 50) {
       schedule()
       return
     }
     requestSerial++
     var raw = runtimeDir + "/raw-" + requestSerial + ".json"
-    var world = plan.query.radiusNm >= Model.WORLD_RADIUS_NM
     fetchProc.plan = plan
     fetchProc.raw = raw
     fetchProc.serial = requestSerial
     fetchProc.startMs = Date.now()
-    // The body goes straight to tmpfs; only the status code comes back here.
+    // The body goes straight to tmpfs; only what classifyFetch reads comes back here.
     fetchProc.command = ["curl", "--silent", "--show-error", "--compressed",
-                         "--proto", "=https", "--max-time", world ? "30" : "15",
+                         "--proto", "=https", "--max-time", "15",
                          "--max-filesize", "16777216", "--create-dirs", "--output", raw,
-                         "--write-out", "%{http_code}", "--user-agent", userAgent, plan.url]
+                         "--write-out", "%{http_code} %header{retry-after}", "--user-agent", userAgent, plan.url]
     lastAttemptMs = Date.now()
     hostLastMs[plan.host] = lastAttemptMs
     forceNext = false
@@ -542,20 +587,16 @@ Item {
     onRunningChanged: if (!running && awaiting) {
       awaiting = false
       root.fetching = false
-      root.feedFailed(plan.source, { rateLimited: false, error: "curl is not installed" }, "")
+      root.feedFailed(plan.source, { rateLimited: false, retryAfterMs: 0, error: "curl is not installed" }, "")
     }
   }
 
   function runFeedHelper(plan, raw, serial, startMs) {
     var q = plan.query
-    // A world answer covers the Earth from any centre; centred on the view,
-    // the helper drops far-away aircraft first if the world ever overflows
-    // the texture.
-    var c = q.radiusNm >= Model.WORLD_RADIUS_NM && view ? view : q
     // Through python3, so a lost executable bit (zip download) does not matter.
     var args = ["python3", feedPath, "--in=" + raw, "--out-dir=" + runtimeDir, "--rev=" + serial,
                 "--source=" + plan.source, "--fetched-ms=" + Math.round(startMs),
-                "--query=" + c.lat.toFixed(4) + "," + c.lon.toFixed(4) + "," + Math.round(q.radiusNm)]
+                "--query=" + q.lat.toFixed(4) + "," + q.lon.toFixed(4) + "," + Math.round(q.radiusNm)]
     // "=" keeps argparse from reading a negative latitude as an option.
     if (hasHome)
       args.push("--home=" + home.lat.toFixed(4) + "," + home.lon.toFixed(4), "--radius=" + nearbyRadiusNm)
@@ -588,7 +629,7 @@ Item {
         root.logFeed(feedProc.plan, false, 200, -1, "helper: " + (reason || "unreadable output"))
         // Exit 2 with a reason means the source sent garbage; anything else
         // is the helper's own fault and says nothing about the source.
-        if (exitCode === 2 && s && !s.ok) root.feedFailed(feedProc.plan.source, { rateLimited: false, error: reason }, "")
+        if (exitCode === 2 && s && !s.ok) root.feedFailed(feedProc.plan.source, { rateLimited: false, retryAfterMs: 0, error: reason }, "")
         else root.helperFailed(reason || "unreadable output")
         return
       }
@@ -616,14 +657,18 @@ Item {
   }
 
   function feedFailed(source, result, stderrText) {
-    var health = sourceHealth[source]
-    health.failures++
-    health.retryAtMs = Date.now() + Model.backoffMs(health.failures, Math.random())
+    sourceHealth[source] = Model.sourceFailed(sourceHealth[source], Date.now(), result.retryAfterMs, Math.random())
     failuresInRow++
-    // One hiccup with data on screen is not worth an error state.
-    if (trafficRev === 0 || failuresInRow >= 2) status = "error"
+    // One hiccup with data on screen is not worth an error state, nor is a
+    // source that has just handed over to a healthy one.
+    var next = planNow()
+    var handedOver = next && next.source !== source && sourceHealth[next.source].failures === 0
+    if (!handedOver && (trafficRev === 0 || failuresInRow >= 2)) status = "error"
     var reason = String(stderrText || "").trim().split("\n").pop().replace(/^curl: \(\d+\)\s*/, "")
-    errorText = (source + ": " + (result.rateLimited ? "busy, slowing down" : (reason || result.error))).slice(0, 120)
+    if (result.rateLimited)
+      reason = result.retryAfterMs > Model.BACKOFF_MAX_MS ? "busy, asked to wait " + Model.formatDuration(result.retryAfterMs / 1000)
+                                                          : "busy, slowing down"
+    errorText = (source + ": " + (reason || result.error)).slice(0, 120)
     schedule()
   }
 
@@ -640,9 +685,7 @@ Item {
 
   function acceptSummary(plan, sentHome, s) {
     logFeed(plan, true, 200, s.n, "")
-    var health = sourceHealth[plan.source]
-    health.failures = 0
-    health.retryAtMs = 0
+    sourceHealth[plan.source] = Model.sourceOk()
     failuresInRow = 0
     helperFailures = 0
     helperRetryAtMs = 0
@@ -658,7 +701,6 @@ Item {
     airborneCount = s.airborne
     emergencies = s.emergencies
     nearestAny = s.home && s.home.count === 0 ? s.home.nearestAny : []
-    if (plan.query.radiusNm >= Model.WORLD_RADIUS_NM) worldCount = s.airborne
     updateNearby(plan.query, sentHome, s.home)
     errorText = ""
     status = "ok"
@@ -810,7 +852,7 @@ Item {
     interval: 1500
     onTriggered: {
       omarchyLocationFile.reload()
-      root.ensureFallbackLocation()
+      root.lookUpHome()
     }
   }
 }

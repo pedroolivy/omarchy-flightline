@@ -20,6 +20,8 @@ import "../../Model.js" as Model
 //   interact  no PNGs: wheel zoom keeps the point under the cursor, a click
 //             picks the sprite under it, fly-to lands, follow keeps the
 //             selected aircraft centred; prints PASS / FAIL lines
+//   search    no PNGs: a flight found by the search, while another aircraft is
+//             selected, keeps the camera; prints PASS / FAIL lines
 //   hover     no PNGs: the GUI-thread cost of the first hover after a new
 //             revision, once the view sat idle for a second (world and 400 NM)
 //   labels    label-dense views (labels-fixture.py traffic): London 60 NM,
@@ -54,7 +56,6 @@ Window {
   FakeService {
     id: service
     dir: shots.args[2] || ""
-    mode: win.scene === "world" ? "world" : "region"
   }
 
   // A minimal places list (the panel reads assets/places.json).
@@ -269,6 +270,33 @@ Window {
   }
   property int settlesBefore: 0
   property int framesBefore: 0
+
+  // -------------------------------------------------------- search scene
+  // What Panel.pickFlight does: the found flight is selected and followed
+  // before the feed has it, and the globe glides to it.
+  property bool searchReady: view.ready && view.shownCount > 0 && win.places.length > 0 && win.scene === "search"
+  onSearchReadyChanged: if (searchReady) {
+    view.setView(-26, 134, 400)
+    view.selectedHex = "7c0000"
+    win.check("the first aircraft is on screen", view.selectedPos !== null)
+    view.selectedHex = "abcdef"
+    view.following = true
+    view.flyTo(51.47, -0.45, 120, 300)
+    landed.start()
+  }
+  Timer {
+    id: landed
+    interval: 100
+    repeat: true
+    onTriggered: {
+      if (view.animating) return
+      view.tick()                           // the idle clock moves a followed camera too
+      win.check("the view stays on a found flight the feed has not heard yet",
+                Model.distanceKm(view.centerLat, view.centerLon, 51.47, -0.45) < 0.1,
+                "centre " + view.centerLat.toFixed(2) + "," + view.centerLon.toFixed(2) + ", flight at 51.47,-0.45")
+      Qt.quit()
+    }
+  }
 
   // --------------------------------------------------------- hover scene
   // A new revision arrives, nobody touches the view for a second, then the

@@ -8,6 +8,7 @@
 # of aircraft; all need WORLD_JSON) and drag (WORLD_JSON; prints CPU per frame while the
 # globe is dragged every frame; with "route", JFK-LHR is selected and drawn), idle (WORLD_JSON; frames while nobody touches
 # it), interact (WORLD_JSON; camera and picking checks, PASS / FAIL lines),
+# search (no WORLD_JSON needed; a flight found while another is selected, PASS / FAIL lines),
 # hover (WORLD_JSON; GUI-thread ms of the first hover after a new revision),
 # labels and route (WORLD_JSON plus the test aircraft of labels-fixture.py:
 # label-dense views, and three routes at three zooms).
@@ -94,6 +95,7 @@ for scene in "$@"; do
     world|europe|sparse|idle|interact|hover)
       [ -n "${WORLD_JSON:-}" ] || { echo "skip $scene (set WORLD_JSON)"; continue; }
       dir=$(fixture world "$WORLD_JSON" 0,0,10800) ;;
+    search) dir=$(fixture outback "$here/fixtures/outback.json" -24,134,800) ;;
     labels|route)
       [ -n "${WORLD_JSON:-}" ] || { echo "skip $scene (set WORLD_JSON)"; continue; }
       python3 "$here/labels-fixture.py" "$WORLD_JSON" "$OUT/labels-world.json"

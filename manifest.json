@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "id": "io.github.pedroolivy.flightline",
   "name": "Flightline",
-  "version": "2.1.1",
+  "version": "2.2.0",
   "author": "Pedro S. Oliveira",
   "license": "MIT",
-  "description": "The whole world's air traffic on a GPU globe that follows your Omarchy theme: shaded relief, sea-floor depth, sunlight and trails. Counts the aircraft over your weather location, follows any flight with its route and ETA, and shows what is in your sky, Sun, Moon and planets included.",
+  "description": "Live air traffic around you on a GPU globe that follows your Omarchy theme: shaded relief, sea-floor depth, sunlight and trails. Counts the aircraft over your weather location, shows up to 250 nautical miles around wherever you look, follows any flight with its route and ETA, and shows what is in your sky, Sun, Moon and planets included.",
   "homepage": "https://github.com/pedroolivy/omarchy-flightline",
   "repository": "https://github.com/pedroolivy/omarchy-flightline",
   "keywords": [
@@ -40,8 +40,7 @@
     "defaults": {
       "nearbyRadiusNm": 100,
       "units": "auto",
-      "feedSource": "adsb.lol",
-      "wideQueries": true,
+      "feedSource": "auto",
       "showLabels": true,
       "showGraticule": true,
       "showNight": true,
@@ -79,18 +78,12 @@
         "type": "enum",
         "label": "ADS-B source",
         "options": [
+          "auto",
           "adsb.lol",
           "adsb.fi"
         ],
-        "defaultValue": "adsb.lol",
-        "description": "Free community feeds. The other one takes over automatically when the preferred one fails. adsb.fi only answers circles up to 250 NM, so the world view needs adsb.lol."
-      },
-      {
-        "key": "wideQueries",
-        "type": "boolean",
-        "label": "Wide queries",
-        "defaultValue": true,
-        "description": "Lets the open panel ask adsb.lol for circles wider than its documented 250 NM, up to the whole world in one request. Turn off to keep every request within 250 NM."
+        "defaultValue": "auto",
+        "description": "Free community feeds. auto asks adsb.fi for the bar, which polls all day, and adsb.lol for the open panel, which hears more aircraft in some regions but limits the requests per day. The other one takes over when the preferred one fails."
       },
       {
         "key": "showLabels",

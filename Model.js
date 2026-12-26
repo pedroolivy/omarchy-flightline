@@ -10,7 +10,7 @@ var KT_KMH = 1.852
 var KT_MPH = 1.150779
 var KM_MI = 0.621371
 var EARTH_RADIUS_KM = 6371.0088
-var MAX_RADIUS_NM = 250              // adsb.fi refuses (and counts) anything larger
+var MAX_RADIUS_NM = 250              // both sources refuse (and adsb.fi counts) anything larger
 var MAX_AIRCRAFT = 2500
 var MAX_EXTRAPOLATION_S = 45
 var DEG = Math.PI / 180
@@ -28,6 +28,13 @@ function finite(value) {
 function numberOr(value, fallback) {
   var n = typeof value === "string" && value.trim() !== "" ? Number(value) : value
   return finite(n) ? n : fallback
+}
+
+// `omarchy bar set <id> <key> false` stores the string "false".
+function boolOr(value, fallback) {
+  if (value === true || value === "true") return true
+  if (value === false || value === "false") return false
+  return fallback
 }
 
 function wrapLon(lon) {
@@ -159,21 +166,17 @@ function slerpLonLat(lat1, lon1, lat2, lon2, t) {
 
 // ------------------------------------------------------------ data feeds
 
-// adsb.lol answers any radius, so it serves every mode; adsb.fi is the
-// fallback and only ever sees a circle of at most MAX_RADIUS_NM.
 var SOURCES = ["adsb.lol", "adsb.fi"]
 var SOURCE_HOSTS = { "adsb.lol": "api.adsb.lol", "adsb.fi": "opendata.adsb.fi" }
-var WORLD_RADIUS_NM = 10800          // half the Earth's circumference
-var WORLD_VIEW_NM = 1500             // views wider than this fetch the whole world
 var REGION_MIN_NM = 50
-var REGION_MAX_NM = 3000
+var REGION_MARGIN = 1.15             // asked for / in view: room to pan before the next request
 
 function feedUrl(source, lat, lon, radiusNm) {
   var la = clamp(lat, -90, 90).toFixed(4)
   var lo = wrapLon(lon).toFixed(4)
-  if (source === "adsb.lol")
-    return "https://api.adsb.lol/v2/point/" + la + "/" + lo + "/" + Math.round(clamp(radiusNm, 1, WORLD_RADIUS_NM))
-  return "https://opendata.adsb.fi/api/v3/lat/" + la + "/lon/" + lo + "/dist/" + Math.round(clamp(radiusNm, 1, MAX_RADIUS_NM))
+  var nm = Math.round(clamp(radiusNm, 1, MAX_RADIUS_NM))
+  if (source === "adsb.lol") return "https://api.adsb.lol/v2/point/" + la + "/" + lo + "/" + nm
+  return "https://opendata.adsb.fi/api/v3/lat/" + la + "/lon/" + lo + "/dist/" + nm
 }
 
 function urlHost(url) {
@@ -413,54 +416,40 @@ function nearest(aircraft, lat, lon, limit, includeGround) {
 // Does a query (center, radius) fully cover the circle (lat, lon, r)?
 function queryCovers(queryLat, queryLon, queryRadiusNm, lat, lon, radiusNm) {
   if (!isValidLatLon(queryLat, queryLon) || !isValidLatLon(lat, lon)) return false
-  // A world query reaches the antipode of its centre too.
-  if (queryRadiusNm >= WORLD_RADIUS_NM) return true
   return distanceKm(queryLat, queryLon, lat, lon) + radiusNm * NM_KM <= queryRadiusNm * NM_KM + 0.5
 }
 
 // ------------------------------------------------------- feed planning
 
-// The feed has three modes. With the panel closed only the overhead circle
-// around home is polled; with it open the query follows the view, and wide
-// views fetch the whole world in one request.
+// The feed has two modes. With the panel closed only the overhead circle
+// around home is polled; with it open the query follows the view, up to the
+// widest circle the sources answer.
 var FEED_GAP_MS = 10000              // between feed requests, whatever triggers them (adsb.lol 429s bursts)
 var HOST_GAP_MS = 3000               // between any two requests to one host
 var BACKOFF_MIN_MS = 5000
 var BACKOFF_MAX_MS = 120000
-var FALLBACK_AFTER = 3               // consecutive adsb.lol failures before adsb.fi steps in
+var FALLBACK_AFTER = 3               // consecutive failures before the other source steps in
+var RETRY_AFTER_MAX_MS = 86400000    // the longest Retry-After taken at its word
 
-function feedMode(panelOpen, visibleRadiusNm) {
-  if (!panelOpen) return "home"
-  return finite(visibleRadiusNm) && visibleRadiusNm > WORLD_VIEW_NM ? "world" : "region"
+function feedMode(panelOpen) {
+  return panelOpen ? "region" : "home"
 }
 
-// The circle a mode wants, before any source limit. `view` is
-// { lat, lon, radiusNm } with the radius the panel can see. Returns null
-// when there is nothing to ask about yet.
+// The circle a mode asks for. `view` is { lat, lon, radiusNm } with the
+// radius the panel can see. Returns null when there is nothing to ask about
+// yet.
 function feedQuery(mode, view, home, nearbyRadiusNm) {
-  if (mode === "world") return { lat: 0, lon: 0, radiusNm: WORLD_RADIUS_NM }
   var hasHome = !!home && isValidLatLon(home.lat, home.lon)
   if (mode === "region") {
     var lon = view && finite(view.lon) ? wrapLon(view.lon) : NaN
     if (view && isValidLatLon(view.lat, lon) && finite(view.radiusNm))
       return { lat: view.lat, lon: lon,
-               radiusNm: Math.round(clamp(view.radiusNm * 1.15, REGION_MIN_NM, REGION_MAX_NM)) }
+               radiusNm: Math.round(clamp(view.radiusNm * REGION_MARGIN, REGION_MIN_NM, MAX_RADIUS_NM)) }
     // Opened but not settled yet: start with the air around home.
     return hasHome ? { lat: home.lat, lon: home.lon, radiusNm: MAX_RADIUS_NM } : null
   }
   if (!hasHome) return null
   return { lat: home.lat, lon: home.lon, radiusNm: clamp(numberOr(nearbyRadiusNm, 100), 5, MAX_RADIUS_NM) }
-}
-
-// What a source can actually be asked. adsb.fi only takes a small circle, so
-// a world query falls back to `centre` (the view or home) at its maximum.
-// `wide` === false (the wideQueries setting) holds adsb.lol to the same
-// documented limit.
-function sourceQuery(source, query, centre, wide) {
-  var small = source === "adsb.fi" || wide === false
-  if (!query || !small || query.radiusNm <= MAX_RADIUS_NM) return query
-  var c = query.radiusNm >= WORLD_RADIUS_NM && centre && isValidLatLon(centre.lat, centre.lon) ? centre : query
-  return { lat: c.lat, lon: wrapLon(c.lon), radiusNm: MAX_RADIUS_NM }
 }
 
 // Poll interval for a mode; `rand` in [0, 1) spreads requests by ±10 % so
@@ -479,62 +468,110 @@ function backoffMs(failures, rand) {
   return Math.round(clamp(jittered, BACKOFF_MIN_MS, BACKOFF_MAX_MS))
 }
 
+// A stamp more than `maxAheadMs` in the future was taken before the wall clock
+// stepped back (NTP correcting a fast hardware clock), so it counts as long
+// past. Clamped to now instead, it would start the wait over on every plan.
+function stampMs(ms, nowMs, maxAheadMs) {
+  return ms > nowMs + maxAheadMs ? 0 : ms || 0
+}
+
+// The source a mode asks first: the one that the feedSource setting names, or
+// on "auto" adsb.fi for the bar, which polls all day (adsb.lol allows 500
+// requests a day), and adsb.lol for the open panel, because it hears more
+// aircraft in some regions (109 against 85 over São Paulo, December 2026).
+function preferredSource(feedSource, mode) {
+  if (SOURCES.indexOf(feedSource) !== -1) return feedSource
+  return mode === "home" ? "adsb.fi" : "adsb.lol"
+}
+
+// A source's health, { failures, retryAtMs, waitMs }: its failures in a row,
+// when it may be asked again, and how long that wait was when it was set.
+// Only these two functions make one.
+function sourceOk() {
+  return { failures: 0, retryAtMs: 0, waitMs: 0 }
+}
+
+// `retryAfterMs` is the wait the source asked for (see classifyFetch).
+function sourceFailed(health, nowMs, retryAfterMs, rand) {
+  var failures = health.failures + 1
+  var waitMs = Math.max(backoffMs(failures, rand), retryAfterMs)
+  return { failures: failures, retryAtMs: nowMs + waitMs, waitMs: waitMs }
+}
+
+function sourceRetryAtMs(health, nowMs) {
+  return stampMs(health.retryAtMs, nowMs, health.waitMs)
+}
+
 // Which source to use next and the earliest time it may be asked. `health`
-// maps source → { failures, retryAtMs }. The preferred source (adsb.lol
-// unless the feedSource setting says adsb.fi) is used until it failed
-// FALLBACK_AFTER times in a row; after that the other one carries the feed
-// and the preferred one is retried whenever its own backoff runs out.
+// maps source → its health. The preferred source (see preferredSource) is
+// used until it failed FALLBACK_AFTER times in a row or asked for a wait that
+// no backoff reaches (a spent daily quota); after that the other one carries
+// the feed and the preferred one is retried whenever its own wait runs out.
 function chooseSource(health, nowMs, preferred) {
   var first = preferred === "adsb.fi" ? "adsb.fi" : "adsb.lol"
   var second = first === "adsb.lol" ? "adsb.fi" : "adsb.lol"
-  var a = health && health[first] || { failures: 0, retryAtMs: 0 }
-  var b = health && health[second] || { failures: 0, retryAtMs: 0 }
-  if (a.failures < FALLBACK_AFTER || nowMs >= a.retryAtMs)
-    return { source: first, atMs: Math.max(nowMs, a.retryAtMs) }
-  if (b.retryAtMs <= a.retryAtMs) return { source: second, atMs: Math.max(nowMs, b.retryAtMs) }
-  return { source: first, atMs: a.retryAtMs }
+  var a = health && health[first] || sourceOk()
+  var b = health && health[second] || sourceOk()
+  var aAtMs = sourceRetryAtMs(a, nowMs)
+  var bAtMs = sourceRetryAtMs(b, nowMs)
+  if ((a.failures < FALLBACK_AFTER && a.waitMs <= BACKOFF_MAX_MS) || nowMs >= aAtMs)
+    return { source: first, atMs: Math.max(nowMs, aAtMs) }
+  if (bAtMs <= aAtMs) return { source: second, atMs: Math.max(nowMs, bAtMs) }
+  return { source: first, atMs: aAtMs }
 }
 
 // Decide the next feed request. `s` holds:
-//   nowMs, mode, query (from feedQuery), viewRadiusNm (region only), centre,
+//   nowMs, mode, query (from feedQuery), viewRadiusNm (region only),
 //   lastQuery, lastSuccessMs, lastAttemptMs, cadenceMs, force,
 //   health (see chooseSource), hostLastMs (host → last request time),
-//   preferred (optional, "adsb.lol" | "adsb.fi": the feedSource setting),
-//   wide (optional, false holds adsb.lol to 250 NM: the wideQueries setting)
+//   helperRetryAtMs (optional, when a broken flightline-feed may run again),
+//   preferred (see preferredSource)
 // Returns { source, query, url, host, atMs, covered } or null when idle.
 //
 // Fresh data that still covers what is wanted waits for the cadence; a view
 // that moved outside the last answer is fetched right away. Either way no
 // request comes sooner than FEED_GAP_MS after the previous one, HOST_GAP_MS
-// after anything else sent to that host, or before the source's backoff.
+// after anything else sent to that host, or before the source's or the
+// helper's backoff.
 function planFetch(s) {
   if (!s || !s.query) return null
   var pick = chooseSource(s.health, s.nowMs, s.preferred)
-  var q = sourceQuery(pick.source, s.query, s.centre, s.wide)
-  var need = s.mode === "region" && finite(s.viewRadiusNm) ? Math.min(q.radiusNm, s.viewRadiusNm) : q.radiusNm
+  var q = s.query
+  var need = s.mode === "region" && finite(s.viewRadiusNm) ? Math.min(q.radiusNm / REGION_MARGIN, s.viewRadiusNm) : q.radiusNm
   var last = s.lastQuery
   var covered = !!last && queryCovers(last.lat, last.lon, last.radiusNm, q.lat, q.lon, need)
-  var due = s.force || !covered ? (s.lastAttemptMs || 0) + FEED_GAP_MS : (s.lastSuccessMs || 0) + s.cadenceMs
+  var due = s.force || !covered ? stampMs(s.lastAttemptMs, s.nowMs, 0) + FEED_GAP_MS
+                                : stampMs(s.lastSuccessMs, s.nowMs, 0) + s.cadenceMs
   var host = SOURCE_HOSTS[pick.source]
-  var hostLast = s.hostLastMs && s.hostLastMs[host] ? s.hostLastMs[host] : 0
+  var hostLast = stampMs(s.hostLastMs && s.hostLastMs[host], s.nowMs, 0)
   return {
     source: pick.source,
     query: q,
     url: feedUrl(pick.source, q.lat, q.lon, q.radiusNm),
     host: host,
     covered: covered,
-    atMs: Math.max(s.nowMs, due, pick.atMs, hostLast + HOST_GAP_MS)
+    atMs: Math.max(s.nowMs, due, pick.atMs, hostLast + HOST_GAP_MS,
+                   stampMs(s.helperRetryAtMs, s.nowMs, BACKOFF_MAX_MS))
   }
 }
 
-// How one curl run went. curl writes the HTTP status with --write-out;
-// "000" or a non-zero exit means the request never got an answer.
-function classifyFetch(exitCode, httpCodeText) {
-  var code = parseInt(String(httpCodeText || "").trim().slice(-3), 10) || 0
-  if (exitCode === 0 && code === 200) return { ok: true, code: 200, rateLimited: false, error: "" }
-  if (code === 429) return { ok: false, code: code, rateLimited: true, error: "rate limited" }
-  if (exitCode === 0 && code > 0) return { ok: false, code: code, rateLimited: false, error: "HTTP " + code }
-  return { ok: false, code: code, rateLimited: false, error: "no connection" }
+// How one curl run went. curl writes the HTTP status with --write-out, for
+// the feed also the Retry-After header ("429 28800"); "000" or a non-zero
+// exit means the request never got an answer. `retryAfterMs` is the wait that
+// a 429 asks for, 0 when it names none in whole seconds.
+function classifyFetch(exitCode, writtenOut) {
+  var m = /(\d{3})(?: (.*))?$/.exec(String(writtenOut || "").trim())
+  var code = m ? Number(m[1]) : 0
+  var result = { ok: false, code: code, rateLimited: false, retryAfterMs: 0, error: "no connection" }
+  if (exitCode === 0 && code === 200) {
+    result.ok = true
+    result.error = ""
+  } else if (code === 429) {
+    result.rateLimited = true
+    result.error = "rate limited"
+    if (/^\d+$/.test(m[2] || "")) result.retryAfterMs = Math.min(RETRY_AFTER_MAX_MS, Number(m[2]) * 1000)
+  } else if (exitCode === 0 && code > 0) result.error = "HTTP " + code
+  return result
 }
 
 // --------------------------------------------------- summary and meta
@@ -1053,17 +1090,25 @@ function formatDuration(seconds) {
 }
 
 // The panel header's uppercase meta line, e.g.
-// "ZÜRICH · 4 NEAR · 189 IN VIEW · 9,412 WORLDWIDE". Unknown counts (< 0,
-// or left out) are skipped, so the line only ever says what is known. `sky`
-// is the Look up lens's count of aircraft above the horizon.
-function heroMeta(place, near, inView, world, sky) {
+// "ZÜRICH · 4 NEAR · 189 IN VIEW". Unknown counts (< 0, or left out) are
+// skipped, so the line only ever says what is known. `sky` is the Look up
+// lens's count of aircraft above the horizon.
+function heroMeta(place, near, inView, sky) {
   var parts = []
   if (place) parts.push(String(place))
   if (near >= 0) parts.push(groupThousands(near) + " NEAR")
   if (sky >= 0) parts.push(groupThousands(sky) + " IN YOUR SKY")
   if (inView >= 0) parts.push(groupThousands(inView) + " IN VIEW")
-  if (world >= 0) parts.push(groupThousands(world) + " WORLDWIDE")
   return parts.join(" · ").toUpperCase()
+}
+
+// What the panel's footer adds while the view, `visibleNm` around (lat, lon),
+// reaches past the circle that the last answer covers. "" when all in sight is
+// live, and when the answer is for another place: the next one is on its way.
+function liveNote(query, lat, lon, visibleNm, units) {
+  if (!query || !(visibleNm > query.radiusNm + 1)) return ""
+  if (!queryCovers(query.lat, query.lon, query.radiusNm, lat, lon, query.radiusNm / REGION_MARGIN)) return ""
+  return "live within " + formatRadius(query.radiusNm, units) + " of the centre"
 }
 
 // "in 3 min" / "now" for a moment `seconds` ahead.
@@ -1082,7 +1127,6 @@ var NM_PER_RAD = 3440.065
 var HEMISPHERE_NM = Math.PI / 2 * NM_PER_RAD     // ~5,400 NM: the whole visible half
 var SHADER_EARTH_KM = 6371                        // aircraft.vert's Earth radius
 var LIVE_MAX_AGE_S = 90                           // stop extrapolating, fade from 70 %
-var WORLD_MAX_AGE_S = 120                         // world answers come every 60 s and take a while
 
 // aircraft.vert's dead reckoning in JS, so picking and labels land on the
 // sprites: the great-circle destination along `trk` for gs * min(age, maxAge),

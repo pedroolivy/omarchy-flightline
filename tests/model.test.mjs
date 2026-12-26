@@ -78,8 +78,7 @@ test("feed urls are clamped and well formed", () => {
   assert.equal(M.feedUrl("adsb.fi", -23.55051, -46.63331, 300),
     "https://opendata.adsb.fi/api/v3/lat/-23.5505/lon/-46.6333/dist/250")
   assert.equal(M.feedUrl("adsb.lol", 1, 2, 0), "https://api.adsb.lol/v2/point/1.0000/2.0000/1")
-  assert.equal(M.feedUrl("adsb.lol", 0, 0, 10800), "https://api.adsb.lol/v2/point/0.0000/0.0000/10800")
-  assert.equal(M.feedUrl("adsb.lol", -23.7, -226.12, 99999), "https://api.adsb.lol/v2/point/-23.7000/133.8800/10800")
+  assert.equal(M.feedUrl("adsb.lol", -23.7, -226.12, 99999), "https://api.adsb.lol/v2/point/-23.7000/133.8800/250")
   assert.equal(M.urlHost("https://api.adsb.lol/v2/point/0/0/1"), "api.adsb.lol")
   assert.equal(M.urlHost("https://API.adsbdb.com:443/v0/x"), "api.adsbdb.com")
   assert.equal(M.urlHost("nonsense"), "")
@@ -192,7 +191,6 @@ test("nearest and queryCovers", () => {
   assert.deepEqual(Array.from(rows, r => r.ac.hex), ["000001", "000002"])
   assert.equal(M.queryCovers(0, 0, 100, 0, 0, 50), true)
   assert.equal(M.queryCovers(0, 0, 100, 0, 1, 50), false)
-  assert.equal(M.queryCovers(0, 0, 10800, 0, 180, 250), true, "a world query covers the antipode")
 })
 
 test("location parsers", () => {
@@ -339,38 +337,68 @@ test("globe labels stay inside the disc and fade near the limb", () => {
 
 const ASP = { lat: -23.7, lon: 133.88 }       // Alice Springs
 const LHR = { lat: 51.47, lon: -0.45 }
-const healthy = () => ({ "adsb.lol": { failures: 0, retryAtMs: 0 }, "adsb.fi": { failures: 0, retryAtMs: 0 } })
+const healthy = () => ({ "adsb.lol": M.sourceOk(), "adsb.fi": M.sourceOk() })
+// A source that failed `n` times in a row, last at `atMs`: it waits 5 s, 10 s, 20 s, 40 s ... from then.
+const failed = (n, atMs) => n ? M.sourceFailed(failed(n - 1, atMs), atMs, 0, 0.5) : M.sourceOk()
 
-test("feed mode follows the panel and the visible radius", () => {
-  assert.equal(M.feedMode(false, 5000), "home")
-  assert.equal(M.feedMode(true, 300), "region")
-  assert.equal(M.feedMode(true, 1500), "region")
-  assert.equal(M.feedMode(true, 1501), "world")
-  assert.equal(M.feedMode(true, NaN), "region", "not settled yet")
+test("feed mode follows the panel", () => {
+  assert.equal(M.feedMode(false), "home")
+  assert.equal(M.feedMode(true), "region")
 })
 
 test("feed queries per mode", () => {
   assert.deepEqual({ ...M.feedQuery("home", null, ASP, 100) }, { lat: -23.7, lon: 133.88, radiusNm: 100 })
   assert.equal(M.feedQuery("home", null, ASP, 900).radiusNm, 250)
   assert.equal(M.feedQuery("home", null, { lat: NaN, lon: NaN }, 100), null)
-  assert.deepEqual({ ...M.feedQuery("region", { ...LHR, radiusNm: 400 }, ASP, 100) }, { lat: 51.47, lon: -0.45, radiusNm: 460 })
+  assert.deepEqual({ ...M.feedQuery("region", { ...LHR, radiusNm: 200 }, ASP, 100) }, { lat: 51.47, lon: -0.45, radiusNm: 230 })
   assert.equal(M.feedQuery("region", { ...LHR, radiusNm: 10 }, ASP, 100).radiusNm, 50)
-  assert.equal(M.feedQuery("region", { ...LHR, radiusNm: 2900 }, ASP, 100).radiusNm, 3000)
+  assert.equal(M.feedQuery("region", { ...LHR, radiusNm: 2900 }, ASP, 100).radiusNm, 250)
   assert.equal(M.feedQuery("region", { lat: 0, lon: 190, radiusNm: 100 }, null, 100).lon, -170)
   assert.deepEqual({ ...M.feedQuery("region", null, ASP, 100) }, { lat: -23.7, lon: 133.88, radiusNm: 250 })
   assert.equal(M.feedQuery("region", null, null, 100), null)
-  assert.deepEqual({ ...M.feedQuery("world", null, null, 100) }, { lat: 0, lon: 0, radiusNm: 10800 })
 })
 
-test("adsb.fi only ever sees a small circle", () => {
-  const world = M.feedQuery("world", null, null, 100)
-  assert.equal(M.sourceQuery("adsb.lol", world, ASP), world)
-  assert.deepEqual({ ...M.sourceQuery("adsb.fi", world, ASP) }, { lat: -23.7, lon: 133.88, radiusNm: 250 })
-  assert.deepEqual({ ...M.sourceQuery("adsb.fi", world, null) }, { lat: 0, lon: 0, radiusNm: 250 })
-  const region = { ...LHR, radiusNm: 900 }
-  assert.deepEqual({ ...M.sourceQuery("adsb.fi", region, ASP) }, { ...LHR, radiusNm: 250 }, "region keeps its centre")
-  const small = { ...LHR, radiusNm: 120 }
-  assert.equal(M.sourceQuery("adsb.fi", small, ASP), small)
+test("no source is ever asked for more than 250 NM, however far the view reaches", () => {
+  const asked = /^https:\/\/(api\.adsb\.lol\/v2\/point\/|opendata\.adsb\.fi\/api\/v3\/lat\/)51\.4700\/(lon\/)?-0\.4500\/(dist\/)?(\d+)$/
+  for (const preferred of ["adsb.lol", "adsb.fi"])
+    for (const open of [true, false])
+      for (const radiusNm of [1, 50, 200, 218, 250, 251, 1500, 1501, 3000, 5404, 10800, Infinity]) {
+        const mode = M.feedMode(open)
+        const query = M.feedQuery(mode, { ...LHR, radiusNm }, LHR, radiusNm)
+        const plan = M.planFetch({ nowMs: 1000, mode, query, viewRadiusNm: radiusNm, cadenceMs: 15000,
+                                   health: healthy(), hostLastMs: {}, preferred })
+        const [, , , , nm] = asked.exec(plan.url) || assert.fail(plan.url)
+        assert.ok(nm >= 1 && nm <= 250, `${preferred}, view of ${radiusNm} NM: ${plan.url}`)
+      }
+  for (const source of ["adsb.lol", "adsb.fi"])
+    assert.match(M.feedUrl(source, 0, 0, 10800), /\/250$/)
+})
+
+test("the whole globe in view keeps the circle at its centre live", () => {
+  const view = { ...LHR, radiusNm: 5404 }
+  const mode = M.feedMode(true)
+  const query = M.feedQuery(mode, view, ASP, 100)
+  assert.equal(mode, "region")
+  assert.deepEqual({ ...query }, { ...LHR, radiusNm: 250 })
+  const s = { nowMs: 100000, mode, query, viewRadiusNm: view.radiusNm, cadenceMs: 15000, health: healthy(), hostLastMs: {},
+              lastQuery: query, lastSuccessMs: 95000, lastAttemptMs: 94000 }
+  assert.equal(M.planFetch(s).atMs, 110000, "an answer for that circle waits for the cadence")
+  assert.equal(M.planFetch({ ...s, lastQuery: { ...ASP, radiusNm: 250 } }).atMs, 104000, "another place is asked for at once")
+})
+
+test("the widest circle has the same room to pan as a smaller one", () => {
+  // Following a jet moves the view every few seconds; each move must not cost a request.
+  for (const radiusNm of [100, 217, 250, 5404]) {
+    const query = M.feedQuery("region", { ...LHR, radiusNm }, ASP, 100)
+    const s = { nowMs: 100000, mode: "region", viewRadiusNm: radiusNm, cadenceMs: 15000, health: healthy(), hostLastMs: {},
+                lastQuery: query, lastSuccessMs: 95000, lastAttemptMs: 90000 }
+    const panned = nm => {
+      const at = M.destination(LHR.lat, LHR.lon, 90, nm * M.NM_KM)
+      return M.planFetch({ ...s, query: M.feedQuery("region", { ...at, radiusNm }, ASP, 100) }).atMs
+    }
+    assert.equal(panned(10), 110000, `a view of ${radiusNm} NM moved by 10 NM waits for the cadence`)
+    assert.equal(panned(60), 100000, `a view of ${radiusNm} NM moved by 60 NM is asked for at once`)
+  }
 })
 
 test("cadence and jitter", () => {
@@ -378,7 +406,6 @@ test("cadence and jitter", () => {
   assert.equal(M.cadenceMs("home", 1), 66000)
   assert.equal(M.cadenceMs("home", 0.5), 60000)
   assert.equal(M.cadenceMs("region", 0.5), 15000)
-  assert.equal(M.cadenceMs("world", 0.5), 60000)
   for (let i = 0; i < 200; i++) {
     const r = Math.random()
     const c = M.cadenceMs("region", r)
@@ -400,21 +427,21 @@ test("backoff doubles from 5 s and stops at 120 s", () => {
 test("source choice falls back after three adsb.lol failures and probes it again", () => {
   const h = healthy()
   assert.deepEqual({ ...M.chooseSource(h, 1000) }, { source: "adsb.lol", atMs: 1000 })
-  h["adsb.lol"] = { failures: 2, retryAtMs: 9000 }
+  h["adsb.lol"] = failed(2, -1000)
   assert.deepEqual({ ...M.chooseSource(h, 1000) }, { source: "adsb.lol", atMs: 9000 }, "waits for its backoff")
-  h["adsb.lol"] = { failures: 3, retryAtMs: 21000 }
+  h["adsb.lol"] = failed(3, 1000)
   assert.deepEqual({ ...M.chooseSource(h, 1000) }, { source: "adsb.fi", atMs: 1000 })
   assert.deepEqual({ ...M.chooseSource(h, 21000) }, { source: "adsb.lol", atMs: 21000 }, "probe when the backoff ran out")
-  h["adsb.fi"] = { failures: 4, retryAtMs: 50000 }
+  h["adsb.fi"] = failed(4, 1000)
   assert.deepEqual({ ...M.chooseSource(h, 1000) }, { source: "adsb.lol", atMs: 21000 }, "both failing: earliest wins")
-  h["adsb.fi"] = { failures: 1, retryAtMs: 6000 }
+  h["adsb.fi"] = failed(1, 1000)
   assert.deepEqual({ ...M.chooseSource(h, 1000) }, { source: "adsb.fi", atMs: 6000 })
   assert.deepEqual({ ...M.chooseSource(null, 5) }, { source: "adsb.lol", atMs: 5 })
 })
 
 test("planFetch: fresh covering data waits for the cadence", () => {
   const query = M.feedQuery("home", null, ASP, 100)
-  const base = { nowMs: 100000, mode: "home", query, centre: ASP, cadenceMs: 60000, health: healthy(), hostLastMs: {} }
+  const base = { nowMs: 100000, mode: "home", query, cadenceMs: 60000, health: healthy(), hostLastMs: {} }
   const first = M.planFetch({ ...base, lastQuery: null, lastSuccessMs: 0, lastAttemptMs: 0 })
   assert.equal(first.source, "adsb.lol")
   assert.equal(first.atMs, 100000, "nothing yet: now")
@@ -430,44 +457,32 @@ test("planFetch: fresh covering data waits for the cadence", () => {
 })
 
 test("planFetch: a view outside the last answer is fetched at once", () => {
-  const view = { ...LHR, radiusNm: 300 }
+  const view = { ...LHR, radiusNm: 200 }
   const query = M.feedQuery("region", view, ASP, 100)
-  const s = { nowMs: 100000, mode: "region", query, viewRadiusNm: 300, centre: LHR, cadenceMs: 15000,
+  const s = { nowMs: 100000, mode: "region", query, viewRadiusNm: 200, cadenceMs: 15000,
               health: healthy(), hostLastMs: {}, lastSuccessMs: 95000, lastAttemptMs: 95000 }
   // Last answer was the home circle in Australia: as soon as the feed gap allows
   // (10 s after the last request, which went out 5 s ago).
   assert.equal(M.planFetch({ ...s, lastQuery: { ...ASP, radiusNm: 100 } }).atMs, 105000)
   assert.equal(M.planFetch({ ...s, lastQuery: { ...ASP, radiusNm: 100 }, lastAttemptMs: 80000 }).atMs, 100000)
   // Just panned a little inside the last region answer: wait for the cadence.
-  const moved = M.planFetch({ ...s, query: M.feedQuery("region", { lat: 51.6, lon: -0.3, radiusNm: 300 }, ASP, 100),
+  const moved = M.planFetch({ ...s, query: M.feedQuery("region", { lat: 51.6, lon: -0.3, radiusNm: 200 }, ASP, 100),
                               lastQuery: query })
   assert.equal(moved.covered, true)
   assert.equal(moved.atMs, 110000)
-  // A world answer covers any region and only goes stale with the region cadence.
-  const world = { lat: 0, lon: 0, radiusNm: 10800 }
-  assert.equal(M.planFetch({ ...s, lastQuery: world, lastSuccessMs: 40000 }).atMs, 100000)
-  assert.equal(M.planFetch({ ...s, lastQuery: world, lastSuccessMs: 90000 }).atMs, 105000)
   // Uncovered but the last request was 2 s ago: the feed gap holds it back.
   assert.equal(M.planFetch({ ...s, lastQuery: null, lastAttemptMs: 98000 }).atMs, 108000)
 })
 
-test("planFetch: world data is reused while under a minute old", () => {
-  const query = M.feedQuery("world", null, null, 100)
-  const s = { nowMs: 100000, mode: "world", query, centre: ASP, cadenceMs: 60000, health: healthy(), hostLastMs: {} }
-  assert.equal(M.planFetch({ ...s, lastQuery: query, lastSuccessMs: 70000, lastAttemptMs: 70000 }).atMs, 130000)
-  assert.equal(M.planFetch({ ...s, lastQuery: { ...ASP, radiusNm: 2000 }, lastSuccessMs: 99000, lastAttemptMs: 99000 }).atMs,
-               109000, "region data never stands in for the world")
-})
-
 test("planFetch: host spacing, backoff and the adsb.fi fallback", () => {
-  const query = M.feedQuery("world", null, null, 100)
-  const s = { nowMs: 100000, mode: "world", query, centre: ASP, cadenceMs: 60000, health: healthy(),
+  const query = M.feedQuery("region", { ...ASP, radiusNm: 1000 }, null, 100)
+  const s = { nowMs: 100000, mode: "region", query, viewRadiusNm: 1000, cadenceMs: 15000, health: healthy(),
               lastQuery: null, lastSuccessMs: 0, lastAttemptMs: 0 }
   assert.equal(M.planFetch({ ...s, hostLastMs: { "api.adsb.lol": 99000 } }).atMs, 102000, "3 s per host")
   const h = healthy()
-  h["adsb.lol"] = { failures: 1, retryAtMs: 140000 }
-  assert.equal(M.planFetch({ ...s, health: h, hostLastMs: {} }).atMs, 140000)
-  h["adsb.lol"] = { failures: 3, retryAtMs: 140000 }
+  h["adsb.lol"] = failed(1, 100000)
+  assert.equal(M.planFetch({ ...s, health: h, hostLastMs: {} }).atMs, 105000)
+  h["adsb.lol"] = failed(3, 100000)
   const fb = M.planFetch({ ...s, health: h, hostLastMs: { "opendata.adsb.fi": 99500 } })
   assert.equal(fb.source, "adsb.fi")
   assert.equal(fb.atMs, 102500)
@@ -478,26 +493,43 @@ test("planFetch: host spacing, backoff and the adsb.fi fallback", () => {
                               lastQuery: fb.query, lastSuccessMs: 103000, lastAttemptMs: 102500 })
   assert.equal(after.source, "adsb.fi")
   assert.equal(after.covered, true)
-  assert.equal(after.atMs, 163000)
-  // At that point adsb.lol's backoff has run out, so it gets the request back
-  // (its world query is not covered by the small fi circle: no extra wait).
-  const probe = M.planFetch({ ...s, nowMs: 163000, health: h, hostLastMs: { "opendata.adsb.fi": 102500 },
-                              lastQuery: fb.query, lastSuccessMs: 103000, lastAttemptMs: 102500 })
+  assert.equal(after.atMs, 118000)
+  // Once adsb.lol's backoff has run out it gets the next request back.
+  const probe = M.planFetch({ ...s, nowMs: 140000, health: h, hostLastMs: { "opendata.adsb.fi": 133500 },
+                              lastQuery: fb.query, lastSuccessMs: 134000, lastAttemptMs: 133500 })
   assert.equal(probe.source, "adsb.lol")
-  assert.equal(probe.atMs, 163000)
+  assert.equal(probe.atMs, 149000)
 })
 
-test("planFetch: a region wider than adsb.fi allows is still covered by its answer", () => {
-  const view = { ...LHR, radiusNm: 1000 }
-  const query = M.feedQuery("region", view, ASP, 100)
-  const h = healthy()
-  h["adsb.lol"] = { failures: 5, retryAtMs: 500000 }
-  const s = { nowMs: 100000, mode: "region", query, viewRadiusNm: 1000, centre: LHR, cadenceMs: 15000, health: h,
-              hostLastMs: {}, lastQuery: { ...LHR, radiusNm: 250 }, lastSuccessMs: 95000, lastAttemptMs: 95000 }
-  const plan = M.planFetch(s)
-  assert.equal(plan.source, "adsb.fi")
-  assert.equal(plan.covered, true)
-  assert.equal(plan.atMs, 110000)
+// Service waits until atMs, then plans again with the same stamps and sends the
+// request only if it is due by then. Returns that wait, given up on after 10 min.
+function waitForRequest(s, fromMs) {
+  let now = fromMs, at
+  while ((at = M.planFetch({ ...s, nowMs: now }).atMs) > now && at - fromMs < 600000) now = at
+  return at - fromMs
+}
+
+test("planFetch: a wall clock that steps back does not hold the feed", () => {
+  const query = M.feedQuery("home", null, ASP, 100)
+  const s = { mode: "home", query, cadenceMs: 60000, health: healthy(), hostLastMs: {}, lastQuery: query,
+              lastSuccessMs: 0, lastAttemptMs: 0 }
+  // The stamps come from a clock 2 h ahead, which NTP has just corrected.
+  const now = 1.8e12, ahead = now + 7200000
+  const cases = {
+    "last answer": { lastSuccessMs: ahead },
+    "last request": { lastAttemptMs: ahead, force: true },
+    "last request to the host": { hostLastMs: { "api.adsb.lol": ahead } },
+    "backoff of one source": { health: { ...healthy(), "adsb.lol": failed(1, ahead) } },
+    "backoff of both sources": { health: { "adsb.lol": failed(6, ahead), "adsb.fi": failed(6, ahead) } },
+    "backoff of the helper": { helperRetryAtMs: ahead + 120000 }
+  }
+  const held = Object.keys(cases).filter(name => waitForRequest({ ...s, ...cases[name] }, now) > 120000)
+  assert.deepEqual(held, [], "each of these held the feed for more than the longest backoff")
+  assert.equal(waitForRequest({ ...s, helperRetryAtMs: now + 120000 }, now), 120000, "a real helper backoff still counts")
+  // adsb.lol is still down and really backing off: the fallback must not wait for adsb.fi's stamp from the old clock.
+  const fallback = M.planFetch({ ...s, nowMs: now, health: { "adsb.lol": failed(5, now), "adsb.fi": failed(1, ahead) } })
+  assert.equal(fallback.source, "adsb.fi")
+  assert.equal(fallback.atMs, now, "the fallback source goes out now")
 })
 
 test("classifyFetch reads curl's exit code and status", () => {
@@ -508,6 +540,109 @@ test("classifyFetch reads curl's exit code and status", () => {
   assert.equal(M.classifyFetch(28, "").error, "no connection")
   assert.equal(M.classifyFetch(7, "200").ok, false, "a dropped transfer is not a success")
   assert.equal(M.classifyFetch(0, "<html>404").code, 404, "status is the last three characters")
+  assert.equal(M.classifyFetch(0, "200 ").ok, true, "no Retry-After header")
+  assert.equal(M.classifyFetch(6, "curl: (6) Could not resolve host after 120 ms\n000 ").code, 0)
+})
+
+test("classifyFetch reads how long a 429 asks to wait", () => {
+  const wait = text => M.classifyFetch(0, text).retryAfterMs
+  assert.equal(M.classifyFetch(0, "429 28800").code, 429)
+  assert.equal(M.classifyFetch(0, "429 28800").rateLimited, true)
+  assert.equal(wait("429 28800"), 28800000)
+  assert.equal(wait("429 86401"), 86400000, "a day at most")
+  assert.equal(wait("429 99999999999999999999"), 86400000)
+  for (const odd of ["429", "429 ", "429 0", "429 -5", "429 1.5", "429 1e3", "429 0x10", "429 60 s", "429 Wed, 21 Oct 2026 07:28:00 GMT"])
+    assert.equal(wait(odd), 0, JSON.stringify(odd))
+  assert.equal(wait("503 60"), 0, "only a 429 is about the number of requests")
+})
+
+// ----------------------------------------------------- the feed over time
+
+const HOUR_MS = 3600000
+
+// The requests that Service sends in `hours`: it plans, waits until atMs, asks,
+// and keeps what the answer says. `answer(source, nowMs, n)` is what curl
+// writes out for the n-th request to that source.
+function requests({ hours, open = false, view = null, feedSource = "auto", answer = () => "200 " }) {
+  const start = 1.8e12, log = []
+  const mode = M.feedMode(open)
+  const s = { mode, query: M.feedQuery(mode, view, ASP, 100), viewRadiusNm: view ? view.radiusNm : NaN, cadenceMs: M.cadenceMs(mode, 0.5),
+              preferred: M.preferredSource(feedSource, mode), health: healthy(), hostLastMs: {},
+              lastQuery: null, lastSuccessMs: 0, lastAttemptMs: 0 }
+  for (let nowMs = start; ;) {
+    const plan = M.planFetch({ ...s, nowMs })
+    if (plan.atMs - start >= hours * HOUR_MS) return log
+    if (plan.atMs > nowMs) { nowMs = plan.atMs; continue }
+    log.push({ atMs: nowMs - start, source: plan.source })
+    s.lastAttemptMs = s.hostLastMs[plan.host] = nowMs
+    const result = M.classifyFetch(0, answer(plan.source, nowMs - start, from(log, plan.source).length))
+    if (result.ok) {
+      s.health[plan.source] = healthy()[plan.source]
+      s.lastSuccessMs = nowMs
+      s.lastQuery = plan.query
+    } else s.health[plan.source] = M.sourceFailed(s.health[plan.source], nowMs, result.retryAfterMs, 0.5)
+  }
+}
+const from = (log, source) => log.filter(r => r.source === source)
+
+test("the closed bar never asks adsb.lol in a day", () => {
+  const log = requests({ hours: 24 })
+  assert.equal(log.length, 1440, "once a minute")
+  assert.equal(from(log, "adsb.lol").length, 0)
+  assert.equal(from(requests({ hours: 1, open: true, view: { ...LHR, radiusNm: 250 } }), "adsb.lol").length, 240, "the open panel does")
+  assert.equal(from(requests({ hours: 1, feedSource: "adsb.lol" }), "adsb.lol").length, 60, "so does the bar when told to")
+})
+
+test("a spent daily quota hands over at once and is left alone until Retry-After", () => {
+  // adsb.lol answers 500 requests, then says to come back in 8 h 20 min.
+  const waitMs = 30000 * 1000
+  const log = requests({ hours: 12, open: true, view: { ...LHR, radiusNm: 250 },
+                         answer: (source, nowMs, n) => source === "adsb.lol" && n > 500 ? "429 30000" : "200 " })
+  const refused = log.findIndex((r, i) => i >= 500 && r.source === "adsb.lol")
+  assert.equal(refused, 500, "adsb.lol carries the panel until its quota is spent")
+  const next = log[refused + 1]
+  assert.equal(next.source, "adsb.fi")
+  assert.ok(next.atMs - log[refused].atMs <= M.FEED_GAP_MS, "the very next request goes to the other source")
+  const probe = log.slice(refused + 1).find(r => r.source === "adsb.lol")
+  assert.ok(probe.atMs - log[refused].atMs >= waitMs, `asked again after ${(probe.atMs - log[refused].atMs) / 1000} s`)
+  assert.ok(probe.atMs - log[refused].atMs < waitMs + 15000, "but it does get the feed back")
+  const gaps = log.slice(1).map((r, i) => r.atMs - log[i].atMs)
+  assert.ok(Math.max(...gaps) <= 15000, "the panel never waits longer than usual")
+})
+
+test("a 429 without a usable Retry-After, or with a short one, backs off as before", () => {
+  for (const code of ["429 ", "429 soon", "429 0", "429 1", "503 30000"]) {
+    const log = requests({ hours: 1, open: true, view: { ...LHR, radiusNm: 250 },
+                           answer: source => source === "adsb.lol" ? code : "200 " })
+    assert.deepEqual(log.slice(0, 4).map(r => r.source), ["adsb.lol", "adsb.lol", "adsb.lol", "adsb.fi"], code)
+    assert.ok(from(log, "adsb.fi").length > from(log, "adsb.lol").length * 3, code + ": adsb.fi carries the feed")
+  }
+})
+
+test("a clock that steps back during a quota wait does not hold the feed", () => {
+  const set = 1.8e12, hour = HOUR_MS
+  const spent = M.sourceFailed(healthy()["adsb.lol"], set, 8 * hour, 0.5)
+  const fresh = healthy()["adsb.fi"]
+  const pick = (nowMs, fi) => ({ ...M.chooseSource({ "adsb.lol": spent, "adsb.fi": fi || fresh }, nowMs, "adsb.lol") })
+  assert.deepEqual(pick(set + 7 * hour), { source: "adsb.fi", atMs: set + 7 * hour }, "no step: the wait stands")
+  assert.deepEqual(pick(set + 8 * hour), { source: "adsb.lol", atMs: set + 8 * hour }, "and ends on time")
+  assert.deepEqual(pick(set + hour), { source: "adsb.fi", atMs: set + hour }, "a step back to a time within the wait")
+  assert.deepEqual(pick(set - 2 * hour), { source: "adsb.lol", atMs: set - 2 * hour }, "a step back past it: ask again")
+  const both = M.sourceFailed(fresh, set, 8 * hour, 0.5)
+  assert.equal(pick(set - 2 * hour, both).atMs, set - 2 * hour, "also when both sources wait")
+})
+
+test("the footer says how far the traffic is live once the view reaches past it", () => {
+  const answer = { ...LHR, radiusNm: 250 }
+  const note = (visibleNm, at = LHR, units = "metric") => M.liveNote(answer, at.lat, at.lon, visibleNm, units)
+  assert.equal(note(120), "", "all in sight is live")
+  assert.equal(note(250.3), "", "the home view, give or take a pixel")
+  assert.equal(note(400), "live within 463 km of the centre")
+  assert.equal(note(5404, LHR, "aviation"), "live within 250 nm of the centre")
+  assert.equal(note(5404, LHR, "imperial"), "live within 288 mi of the centre")
+  assert.equal(note(5404, { lat: 51.6, lon: -0.3 }), "live within 463 km of the centre", "moved a little")
+  assert.equal(note(5404, ASP), "", "the answer for this place is still to come")
+  assert.equal(M.liveNote(null, LHR.lat, LHR.lon, 5404, "metric"), "", "no answer yet")
 })
 
 // ------------------------------------------------------ summary and meta
@@ -667,27 +802,48 @@ test("routeProgress and ETA", () => {
 
 // ------------------------------------------------------ source settings
 
+test("feedSource: auto asks adsb.fi for the closed bar and adsb.lol for the open panel", () => {
+  for (const setting of ["auto", undefined, "", "nonsense"]) {
+    assert.equal(M.preferredSource(setting, "home"), "adsb.fi")
+    assert.equal(M.preferredSource(setting, "region"), "adsb.lol")
+  }
+  for (const setting of ["adsb.lol", "adsb.fi"])
+    for (const mode of ["home", "region"]) assert.equal(M.preferredSource(setting, mode), setting, "an explicit source wins")
+})
+
 test("feedSource: adsb.fi first when preferred, adsb.lol as its fallback", () => {
   const h = healthy()
   assert.deepEqual({ ...M.chooseSource(h, 1000, "adsb.fi") }, { source: "adsb.fi", atMs: 1000 })
-  assert.deepEqual({ ...M.chooseSource(h, 1000, "nonsense") }, { source: "adsb.lol", atMs: 1000 })
-  h["adsb.fi"] = { failures: 3, retryAtMs: 40000 }
+  h["adsb.fi"] = failed(3, 1000)
   assert.deepEqual({ ...M.chooseSource(h, 1000, "adsb.fi") }, { source: "adsb.lol", atMs: 1000 })
-  assert.deepEqual({ ...M.chooseSource(h, 40000, "adsb.fi") }, { source: "adsb.fi", atMs: 40000 })
+  assert.deepEqual({ ...M.chooseSource(h, 21000, "adsb.fi") }, { source: "adsb.fi", atMs: 21000 })
   const query = M.feedQuery("home", null, ASP, 100)
-  const plan = M.planFetch({ nowMs: 1000, mode: "home", query, centre: ASP, cadenceMs: 60000,
+  const plan = M.planFetch({ nowMs: 1000, mode: "home", query, cadenceMs: 60000,
                              health: healthy(), hostLastMs: {}, preferred: "adsb.fi" })
   assert.equal(plan.url, "https://opendata.adsb.fi/api/v3/lat/-23.7000/lon/133.8800/dist/100")
 })
 
-test("wideQueries off holds adsb.lol to 250 NM", () => {
-  const world = M.feedQuery("world", null, null, 100)
-  assert.deepEqual({ ...M.sourceQuery("adsb.lol", world, ASP, false) }, { lat: -23.7, lon: 133.88, radiusNm: 250 })
-  assert.equal(M.sourceQuery("adsb.lol", world, ASP, true), world)
-  assert.equal(M.sourceQuery("adsb.lol", world, ASP), world, "default stays wide")
-  const base = { nowMs: 1000, mode: "world", query: world, centre: LHR, cadenceMs: 60000, health: healthy(), hostLastMs: {} }
-  assert.equal(M.planFetch({ ...base, wide: false }).url, "https://api.adsb.lol/v2/point/51.4700/-0.4500/250")
-  assert.equal(M.planFetch(base).url, "https://api.adsb.lol/v2/point/0.0000/0.0000/10800")
+// ------------------------------------------------------ on/off settings
+
+// `omarchy bar set <id> showLabels false` stores the string "false"; only
+// --json stores the boolean. Runs the real binding of every boolean setting.
+test("on/off settings take what omarchy bar set stores, a string or a boolean", () => {
+  const read = file => readFileSync(join(here, "..", file), "utf8")
+  const qml = read("Service.qml") + read("Panel.qml")
+  const keys = JSON.parse(read("manifest.json")).barWidget.schema.filter(s => s.type === "boolean").map(s => s.key)
+  assert.ok(keys.includes("showLabels"))
+  const wrong = []
+  for (const key of keys) {
+    const binding = new RegExp(`property bool ${key}: (.+)`).exec(qml)
+    assert.ok(binding, `no binding for ${key}`)
+    const evaluate = new Function("Model", "setting", "return " + binding[1])
+    for (const [stored, expected] of [["false", false], [false, false], ["true", true], [true, true], [undefined, true]]) {
+      const settings = { [key]: stored }
+      const got = evaluate(M, (name, fallback) => settings[name] ?? fallback)
+      if (got !== expected) wrong.push(`${key} ${JSON.stringify(stored)} reads ${got}`)
+    }
+  }
+  assert.deepEqual(wrong, [])
 })
 
 // ------------------------------------------------------------ the camera
@@ -780,10 +936,10 @@ test("short altitudes, durations and the hero meta line", () => {
   assert.equal(M.formatDuration(20), "1 min")
   assert.equal(M.formatDuration(65 * 60), "1 h 05 min")
   assert.equal(M.formatDuration(null), "")
-  assert.equal(M.heroMeta("Zürich", 4, 189, 9412), "ZÜRICH · 4 NEAR · 189 IN VIEW · 9,412 WORLDWIDE")
-  assert.equal(M.heroMeta("", -1, -1, 9412), "9,412 WORLDWIDE")
-  assert.equal(M.heroMeta("", 0, -1, -1), "0 NEAR")
-  assert.equal(M.heroMeta("Lisboa", 2, -1, 8000, 3), "LISBOA · 2 NEAR · 3 IN YOUR SKY · 8,000 WORLDWIDE")
+  assert.equal(M.heroMeta("Zürich", 4, 1189), "ZÜRICH · 4 NEAR · 1,189 IN VIEW")
+  assert.equal(M.heroMeta("", -1, -1), "")
+  assert.equal(M.heroMeta("", 0, -1), "0 NEAR")
+  assert.equal(M.heroMeta("Lisboa", 2, -1, 3), "LISBOA · 2 NEAR · 3 IN YOUR SKY")
   assert.equal(M.formatSoon(20), "now")
   assert.equal(M.formatSoon(185), "in 3 min")
   assert.equal(M.formatSoon(NaN), "")

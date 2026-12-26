@@ -10,11 +10,13 @@
 
 ![Flightline: live air traffic on a GPU globe](preview.webp)
 
-The whole world's air traffic on a GPU globe, right in the Omarchy bar.
+Live air traffic around you on a GPU globe, right in the Omarchy bar.
 
 A small plane in the bar counts the aircraft flying near you. Click it and a
 globe opens in your theme's colours with every aircraft the community
-receivers hear, around 9,000 at once.
+receivers hear around you. Turn the globe to see another place: the traffic is
+live up to 250 nautical miles (463 km) from the centre of the view, the most
+that the free feeds answer.
 
 ## Features
 
@@ -40,7 +42,7 @@ The pill appears on the right of the bar. To open the globe from a key, add to
 `~/.config/hypr/bindings.lua`:
 
 ```lua
-o.bind("SUPER + ALT + F", "Flightline", "omarchy-shell shell toggle io.github.pedroolivy.flightline")
+o.bind("SUPER + ALT + P", "Flightline", "omarchy-shell shell toggle io.github.pedroolivy.flightline")
 ```
 
 ## Remove
@@ -61,7 +63,7 @@ This removes the plugin and its bar entry. The only other files live in
 | `/` | Find a city or a flight |
 | `F` | Follow the selected aircraft |
 | `N` / `E` | Next aircraft / next emergency |
-| `C` / `W` | Your location / the whole world |
+| `C` | Your location |
 | `1` / `2` | Globe / Look up |
 | `Esc` | Stop following → deselect → close |
 
@@ -79,20 +81,33 @@ omarchy bar set io.github.pedroolivy.flightline units aviation
 |-----|---------|---------|
 | `nearbyRadiusNm` | `100` | Radius of the bar count, in nautical miles (5–250) |
 | `units` | `auto` | `metric`, `imperial`, `aviation` or `auto` |
-| `feedSource` | `adsb.lol` | `adsb.lol` or `adsb.fi`; the other takes over on failure |
-| `wideQueries` | `true` | Let adsb.lol answer circles wider than its documented 250 nm (needed for the world view) |
+| `feedSource` | `auto` | `adsb.lol` or `adsb.fi` for everything, or `auto`: adsb.fi for the bar, which polls all day, and adsb.lol for the open panel, which hears more aircraft in some regions but answers only 500 requests a day. The other source takes over on failure |
 | `showLabels`, `showGraticule`, `showNight`, `showLights`, `showRelief`, `showTrails`, `showStars` | `true` | Globe layers |
 
-Scripting: `omarchy-shell flightline status | track <flight> | view <lat,lon,nm> | world | snapshot`.
+Scripting: `omarchy-shell flightline status | track <flight> | view <lat,lon,nm> | snapshot`.
 
 ## Data and privacy
 
 Positions come from community ADS-B networks ([adsb.lol](https://adsb.lol)
-and [adsb.fi](https://adsb.fi)), so coverage is thin in some regions. Flightline
-sends the area you look at to the feed (no location at all for the world
-view), a callsign to [adsbdb](https://www.adsbdb.com) for routes, and your
-searches to the geocoder. Nothing is stored beyond your `shell.json` entry and
-two temporary files on tmpfs.
+and [adsb.fi](https://adsb.fi)), so coverage is thin in some regions. In the
+table, "the feed" is adsb.fi while the panel is closed and adsb.lol while it is
+open, unless you set `feedSource`. When one of the two fails, the other one gets
+the same requests.
+
+| Service | What it gets | When |
+|---------|--------------|------|
+| The feed | Your home location, to 4 decimals (about 11 m), and the bar radius | About once a minute while the panel is closed |
+| The feed | The centre of the view and its radius, 250 nautical miles at most. The view starts at your home, and Look up always asks around your home | About every 15 seconds while the panel is open, and when you move the globe |
+| adsb.fi | The callsign, registration or hex | When you search for a flight |
+| [adsbdb](https://www.adsbdb.com) | The callsigns of the aircraft you select and of the closest three in the panel's list, for their routes. The airline code of a flight number such as LA 3054 | While the panel is open |
+| [Open-Meteo](https://open-meteo.com) | The text in the search box, also when it is a flight | While you type |
+| Open-Meteo | The name of your Omarchy weather location | When that location has a name but no coordinates |
+| [wttr.in](https://wttr.in) | Only your IP address, to estimate where you are | While no location is known: you saved none, and Omarchy's weather settings have none or one whose name could not be looked up |
+| [BeaconDB](https://beacondb.net) | The hardware addresses, signal strengths and frequencies of up to 40 Wi-Fi access points nearby. Network names are not sent, and networks named `…_nomap` or `…_optout` are left out | When you press the Wi-Fi button |
+
+Every service also sees your IP address and the user agent
+`Flightline/<version>`. Nothing is stored beyond your `shell.json` entry and
+temporary files on tmpfs.
 
 ## Dependencies
 
@@ -108,11 +123,14 @@ How it works, file formats and performance budgets:
 node tests/model.test.mjs && node tests/sky.test.mjs
 python3 -m unittest discover -s tests/feed       # FLIGHTLINE_FIXTURES=dir adds saved real answers
 python3 -m unittest discover -s tests/repo       # manifest, shaders, assets, shipped files
+tests/service/run.sh                             # the real Service.qml in Quickshell, with a fake curl
+tests/shell/run.sh                               # the bar pill drawn by the installed Omarchy shell
 WORLD_JSON=world.json tests/offscreen/run.sh     # GPU renders, offscreen
 ```
 
-CI runs all of these on every push, the renders on Arch Linux's Qt with Mesa's
-software renderer.
+CI runs these on every push, the renders on Arch Linux's Qt with Mesa's
+software renderer. The exception is `tests/shell/run.sh`: it needs an Omarchy
+install, so CI only lints it.
 
 ## Credits
 

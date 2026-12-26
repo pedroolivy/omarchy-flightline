@@ -163,7 +163,7 @@ Item {
     homeLat: Model.finite(root.homeLat) ? root.homeLat : 0
     homeLon: Model.finite(root.homeLon) ? root.homeLon : 0
     homeRingNm: Model.isValidLatLon(root.homeLat, root.homeLon) ? Math.max(root.homeRingNm, 0.01) : 0
-    // The live-data boundary: what the last answer covered (none in world mode).
+    // The live-data boundary: what the last answer covered.
     readonly property var live: root.service && root.service.mode !== "home" ? root.service.lastQuery : null
     liveLat: live ? live.lat : 0
     liveLon: live ? live.lon : 0
@@ -179,10 +179,7 @@ Item {
     spritePx: root.spritePx
     source: root.service ? root.service.trafficPath : ""
     time: (root.nowMs - epochMs) / 1000
-    // World answers come every 60 s and take a while to download, so their
-    // aircraft keep moving a little longer before they fade.
-    maxAge: root.service && root.service.lastQuery && root.service.lastQuery.radiusNm >= Model.WORLD_RADIUS_NM
-      ? Model.WORLD_MAX_AGE_S : Model.LIVE_MAX_AGE_S
+    maxAge: Model.LIVE_MAX_AGE_S
     selectedIndex: root.selectedIndex
     hoveredIndex: root.hoveredIndex
     groundColor: root.groundColor
@@ -203,8 +200,7 @@ Item {
   Binding { target: air; property: "revision"; value: root.service ? root.service.trafficRev : 0; when: root.active; restoreMode: Binding.RestoreNone }
 
   // ------------------------------------------------------------- route
-  // The selected flight's route, above the aircraft and below the labels. It
-  // replaces Globe's built-in arc, which stays off.
+  // The selected flight's route, above the aircraft and below the labels.
   readonly property bool routeShown: routeVisible && selectedPos !== null && Model.routeHasCoordinates(route)
   RouteArc {
     id: routeArc
@@ -449,6 +445,11 @@ Item {
     Qt.callLater(layoutLabels)
   }
   onSelectedHexChanged: {
+    // The last aircraft's row and place say nothing about this one, which the
+    // feed may not have heard yet.
+    selectedIndex = -1
+    selectedRow = null
+    selectedPos = null
     resolveSelection()
     Qt.callLater(layoutLabels)
   }
@@ -941,12 +942,7 @@ Item {
   }
 
   function resolveSelection() {
-    if (!selectedHex) {
-      selectedIndex = -1
-      selectedRow = null
-      selectedPos = null
-      return
-    }
+    if (!selectedHex) return
     var p = prepared()
     if (!p) return                         // keep the last answer until meta lines up
     var k = p.meta.hex.indexOf(selectedHex)

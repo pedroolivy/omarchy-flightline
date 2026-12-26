@@ -24,14 +24,15 @@
 #     bigger download and 3.7 GB through ImageMagick; at a 13 km texel the two look the same.
 #   * ETOPO1 (int16 raw, streamed out of the zip into terrainbake): the smallest clean one.
 #
-# Why TW=3072 (not 4096 or 2048): the file must stay <= 4 MB (docs/VISUAL.md).  4096 x 2048 does
+# Why TW=3072 (not 4096 or 2048): the file must stay <= 4 MB (docs/ARCHITECTURE.md).  4096 x 2048 does
 # not fit: 6.4 MB with a flat sea, 3.3 MB with G zeroed, 4.8 MB with G and B blurred by 2 and 1
 # texels, and ImageMagick already matches the best PNG filter / zlib strategy.  2048 x 1024 fits
 # with room for sea-floor relief (2.6 MB), but at 250 NM (magnified ~20x) the Alps and the
 # Himalaya turn into soft mush; 3072 keeps distinct ridges and valleys.  The sea-floor relief does
 # not fit next to it (5.9 MB at 3072), and the depth tones in G already draw the ridges, trenches
 # and seamount chains, so R is 128 over water.  RGBA8 VRAM: 3072 x 1536 x 4 = 18 MiB.
-# Decoders take the size from textureSize(), so TW=2048 or 4096 stays a rebuild, not a code change;
+# The shader takes the size from the terrainInfo uniform (textureSize() does not exist in the GLSL
+# 100 es and 120 bakes), so TW=2048 or 4096 stays a rebuild, not a code change;
 # 3072 is not a power of two, which needs no more than clamp-to-edge and no mipmaps (core GLES 2).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)

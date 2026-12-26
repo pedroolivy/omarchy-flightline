@@ -42,7 +42,8 @@
 #     2048 as a faint haze around the metros.  Visible, but it is night-side decoration.
 # RGBA8 costs W*H*4: earth 32 MiB + lights 8 MiB = 40 MiB of VRAM (measured: +43 MB on
 # amdgpu) and the same again in Qt's image cache, instead of 64 MiB (+68 MB) with LW=4096.
-# Decoders should take sizes from textureSize(), so LW=4096 stays a rebuild, not a code change.
+# The shader takes the sizes from the earthInfo and lightsInfo uniforms (textureSize() does not
+# exist in the GLSL 100 es and 120 bakes), so LW=4096 stays a rebuild, not a code change.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out=${1:-$here/../assets}

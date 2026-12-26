@@ -32,8 +32,8 @@ picture when something does.
   10. route
   11. labels
 - **Three moods by zoom.**
-  - *Globe:* a living night map of air traffic. Glowing corridors over the North Atlantic, Europe and
-    the US, a lit sphere and a crisp limb.
+  - *Globe:* a night map of the Earth. A lit sphere, city lights and a crisp limb, with the live
+    circle's aircraft as a small field of dots.
   - *Region (~50–1500 NM):* a precise chart. Relief, depth tones, crisp glyphs with altitude shadows
     and short trails.
   - *Deep zoom:* an approach chart. Clean, readable and calm; glyphs grow to ~11 px so the type of
@@ -81,9 +81,9 @@ picture when something does.
 
 ## Aircraft
 
-- **World zoom:** a field of dots, each with a small soft glow (added light on dark themes, a tint on
-  light ones), so the corridors read as light; tails are short and faint here, flow rather than a
-  white-out.
+- **Globe zoom:** a field of dots, each with a small soft glow (a tint on every theme, never added
+  light, which would turn dense air white), so the traffic reads as light; tails are short and
+  faint here, flow rather than a white-out.
 - **Trails:** comet tails on airborne aircraft, run backwards along the great circle the sprite flies
   on, tapered to nothing, in the aircraft's colour but dimmer; about 10–40 px on screen, longer for
   faster aircraft. None for ground traffic or stale aircraft.
