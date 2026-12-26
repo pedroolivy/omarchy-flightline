@@ -40,7 +40,7 @@ The pill appears on the right of the bar. To open the globe from a key, add to
 `~/.config/hypr/bindings.lua`:
 
 ```lua
-o.bind("SUPER + ALT + F", "Flightline", "omarchy-shell shell toggle io.github.pedroolivy.flightline")
+o.bind("SUPER + ALT + P", "Flightline", "omarchy-shell shell toggle io.github.pedroolivy.flightline")
 ```
 
 ## Remove
