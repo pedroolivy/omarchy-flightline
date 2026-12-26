@@ -1102,6 +1102,15 @@ function heroMeta(place, near, inView, sky) {
   return parts.join(" · ").toUpperCase()
 }
 
+// What the panel's footer adds while the view, `visibleNm` around (lat, lon),
+// reaches past the circle that the last answer covers. "" when all in sight is
+// live, and when the answer is for another place: the next one is on its way.
+function liveNote(query, lat, lon, visibleNm, units) {
+  if (!query || !(visibleNm > query.radiusNm + 1)) return ""
+  if (!queryCovers(query.lat, query.lon, query.radiusNm, lat, lon, query.radiusNm / REGION_MARGIN)) return ""
+  return "live within " + formatRadius(query.radiusNm, units) + " of the centre"
+}
+
 // "in 3 min" / "now" for a moment `seconds` ahead.
 function formatSoon(seconds) {
   if (!finite(seconds)) return ""

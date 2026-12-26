@@ -421,12 +421,16 @@ Panel {
                           lens === "globe" ? globe.inViewCount : -1, sky)
   }
 
+  // On its own, so that a drag does not build the whole status line per frame.
+  readonly property string liveNote: service && lens === "globe"
+    ? Model.liveNote(service.lastQuery, globe.centerLat, globe.centerLon, globe.visibleRadiusNm, units) : ""
+
   readonly property string statusLine: {
     if (!service) return ""
     if (service.status === "error") return service.errorText || "Feed unreachable"
     if (!service.lastUpdateMs) return service.status === "loading" ? "Loading traffic…" : "Waiting for traffic…"
     return [service.activeSource, "updated " + Qt.formatTime(new Date(service.lastUpdateMs), "hh:mm:ss"),
-            Model.groupThousands(service.trafficCount) + " aircraft"].join("  ·  ")
+            Model.groupThousands(service.trafficCount) + " aircraft"].join("  ·  ") + (liveNote ? "\n" + liveNote : "")
   }
 
   // The list on the right: the overhead circle from the summary, or, when it
@@ -1257,6 +1261,8 @@ Panel {
               }
               Text {
                 width: parent.width - Style.space(12)
+                wrapMode: Text.WordWrap
+                maximumLineCount: 3
                 elide: Text.ElideRight
                 textFormat: Text.PlainText
                 text: root.statusLine
