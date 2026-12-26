@@ -19,7 +19,8 @@ ShellRoot {
 
   readonly property string name: Quickshell.env("CASE")
   // A feed case saves this home, next to a setting that only an older version
-  // knew: feed-<closed|open>[-<the feedSource setting>].
+  // knew: feed-<closed|open>[-<the feedSource setting>]. In feed-open-quota
+  // adsb.lol has no requests left, which must not show while adsb.fi works.
   readonly property var feedCase: /^feed-(closed|open)-?(.*)$/.exec(name)
   readonly property var city: ({ homeName: "City", homeLat: 5.5, homeLon: 6.5, homeSource: "manual" })
   property bool errorShown: false
@@ -43,9 +44,11 @@ ShellRoot {
           item.setPanelOpen(test, true)
           item.setView(5.5, 6.5, 5000)
         }
-        item.settings = Object.assign({ wideQueries: "false", feedSource: test.feedCase[2] }, test.city)
+        item.settings = Object.assign({ wideQueries: "false", feedSource: test.feedCase[2].replace("quota", "") }, test.city)
       } else item.settings = ({})
-      if (test.name.startsWith("flight-")) item.findFlight("TAM3054")
+      // The search comes once the closed bar's own request was refused.
+      if (test.name === "flight-quota") item.settings = test.city
+      else if (test.name.startsWith("flight-")) item.findFlight("TAM3054")
       // Only adsbdb can turn this airline into a callsign prefix.
       else if (test.name.startsWith("airline-")) item.findFlight("ZZ 3054")
       else if (test.name.startsWith("wifi")) {
@@ -92,6 +95,8 @@ ShellRoot {
       else if (test.feedCase && Date.now() - test.startMs < test.deadlineMs) {
         test.errorShown = test.errorShown || s.status === "error"
         if (s.trafficRev > 0) test.report("feed from " + s.activeSource + (test.errorShown ? ", error shown" : ""))
+      } else if (test.name === "flight-quota" && !s.flightStatus && Date.now() - test.startMs < test.deadlineMs) {
+        if (s.sourceHealth["adsb.fi"].failures > 0) s.findFlight("TAM3054")
       } else if (s.flightStatus) {
         if (s.flightStatus !== "searching") test.report("flight " + s.flightStatus + (s.flightError ? ", could not ask" : ""))
       } else if (s.hasHome) test.report("home from " + s.home.source)

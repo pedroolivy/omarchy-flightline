@@ -2,7 +2,8 @@
 # The curl that tests/service/run.sh puts first in PATH: it never opens a
 # connection. The services below answer once $TEST_DIR/online exists, with the
 # HTTP status in that file (empty: 200); any other host, and every host before
-# that, fails like a name lookup offline.
+# that, fails like a name lookup offline. A file named after a host holds that
+# host's own answer instead: a status and the seconds of a Retry-After header.
 args=" $* "
 file= format=
 while [ $# -gt 1 ]; do
@@ -24,14 +25,17 @@ case $url in
     answer='{"ac": [{"hex": "abcdef", "flight": "TEST1", "lat": 5.6, "lon": 6.6, "alt_baro": 30000, "gs": 400, "track": 90}]}' ;;
 esac
 if [ -n "$answer" ] && [ -e "$TEST_DIR/online" ]; then
-  code=$(cat "$TEST_DIR/online")
+  host=${url#https://}
+  own=$TEST_DIR/${host%%/*}
+  [ -e "$own" ] || own=$TEST_DIR/online
+  read -r code retry < "$own" || true
   code=${code:-200}
   echo "answered $code $url" >> "$TEST_DIR/curl.log"
   # A feed request: the body goes to a file and the status to stdout.
   if [ -n "$file" ]; then
     mkdir -p "${file%/*}"                     # --create-dirs
     echo "$answer" > "$file"
-    echo "$format" | sed "s/%{http_code}/$code/"
+    echo "$format" | sed "s/%{http_code}/$code/; s/%header{retry-after}/$retry/"
     exit 0
   fi
   # With --fail an HTTP error fails the run; without it (Service.curlArgs

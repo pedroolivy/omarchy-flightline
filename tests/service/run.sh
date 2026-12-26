@@ -4,7 +4,7 @@
 # nobody when a city is saved, what it says after a flight search, that a late
 # Wi-Fi answer changes nothing, and which source carries the traffic.
 #
-#   tests/service/run.sh             needs quickshell; about 25 s, no request leaves the machine
+#   tests/service/run.sh             needs quickshell; about 35 s, no request leaves the machine
 #
 # The offline cases start with no network, which comes up 3 s later (shell.qml).
 # A number instead of "online" is the HTTP status that every host answers with.
@@ -25,6 +25,11 @@ run() {  # run <case> <online|offline|HTTP status> <result to expect> [weather.j
   : > "$dir/curl.log"
   [ -z "${4:-}" ] || printf '%s\n' "$4" > "$weather/weather.json"
   [ "$2" = offline ] || printf '%s' "${2#online}" > "$dir/online"
+  # The quota cases: that source answers 429 and asks for 8 h 20 min of rest.
+  case $1 in
+    feed-open-quota) echo "429 30000" > "$dir/api.adsb.lol" ;;
+    flight-quota) echo "429 30000" > "$dir/opendata.adsb.fi" ;;
+  esac
   env -i PATH="$here/bin:$PATH" HOME="$dir/home" XDG_RUNTIME_DIR="$dir/run" TEST_DIR="$dir" CASE="$1" \
     SERVICE="$tmp/Service.qml" LC_ALL=C.UTF-8 QT_QPA_PLATFORM=offscreen \
     timeout 40 quickshell -p "$here/shell.qml" > "$dir/out.log" 2>&1 || true
@@ -48,6 +53,9 @@ run() {  # run <case> <online|offline|HTTP status> <result to expect> [weather.j
   for host in $unasked; do
     if grep -q "$host" "$dir/curl.log"; then result="asked $host, which this case does not need"; fi
   done
+  case $1 in *-quota)
+    [ "$(grep -c 'answered 429' "$dir/curl.log")" = 1 ] || result="asked again before the Retry-After was over" ;;
+  esac
   case $result in
     "$3 after "*) echo "ok   $1: $result" ;;
     *)
@@ -64,6 +72,7 @@ run offline-then-online-weather-name offline "home from omarchy" '{"name": "Town
 run flight-not-flying online "flight notfound"
 run flight-offline offline "flight notfound, could not ask"
 run flight-rate-limited 429 "flight notfound, could not ask"
+run flight-quota online "flight notfound, could not ask"
 run airline-unknown 404 "flight notfound"
 run airline-outage 503 "flight notfound, could not ask"
 run saved-city online "home from manual"
@@ -76,4 +85,5 @@ run feed-closed online "feed from adsb.fi"
 run feed-closed-adsb.lol online "feed from adsb.lol"
 run feed-open online "feed from adsb.lol"
 run feed-open-adsb.fi online "feed from adsb.fi"
+run feed-open-quota online "feed from adsb.fi"
 exit $status

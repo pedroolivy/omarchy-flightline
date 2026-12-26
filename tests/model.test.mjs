@@ -540,6 +540,20 @@ test("classifyFetch reads curl's exit code and status", () => {
   assert.equal(M.classifyFetch(28, "").error, "no connection")
   assert.equal(M.classifyFetch(7, "200").ok, false, "a dropped transfer is not a success")
   assert.equal(M.classifyFetch(0, "<html>404").code, 404, "status is the last three characters")
+  assert.equal(M.classifyFetch(0, "200 ").ok, true, "no Retry-After header")
+  assert.equal(M.classifyFetch(6, "curl: (6) Could not resolve host after 120 ms\n000 ").code, 0)
+})
+
+test("classifyFetch reads how long a 429 asks to wait", () => {
+  const wait = text => M.classifyFetch(0, text).retryAfterMs
+  assert.equal(M.classifyFetch(0, "429 28800").code, 429)
+  assert.equal(M.classifyFetch(0, "429 28800").rateLimited, true)
+  assert.equal(wait("429 28800"), 28800000)
+  assert.equal(wait("429 86401"), 86400000, "a day at most")
+  assert.equal(wait("429 99999999999999999999"), 86400000)
+  for (const odd of ["429", "429 ", "429 0", "429 -5", "429 1.5", "429 1e3", "429 0x10", "429 60 s", "429 Wed, 21 Oct 2026 07:28:00 GMT"])
+    assert.equal(wait(odd), 0, JSON.stringify(odd))
+  assert.equal(wait("503 60"), 0, "only a 429 is about the number of requests")
 })
 
 // ----------------------------------------------------- the feed over time
@@ -547,8 +561,8 @@ test("classifyFetch reads curl's exit code and status", () => {
 const HOUR_MS = 3600000
 
 // The requests that Service sends in `hours`: it plans, waits until atMs, asks,
-// and keeps what the answer says. `answer(source, nowMs)` is what curl writes
-// out for the request.
+// and keeps what the answer says. `answer(source, nowMs, n)` is what curl
+// writes out for the n-th request to that source.
 function requests({ hours, open = false, view = null, feedSource = "auto", answer = () => "200 " }) {
   const start = 1.8e12, log = []
   const mode = M.feedMode(open)
@@ -561,10 +575,12 @@ function requests({ hours, open = false, view = null, feedSource = "auto", answe
     if (plan.atMs > nowMs) { nowMs = plan.atMs; continue }
     log.push({ atMs: nowMs - start, source: plan.source })
     s.lastAttemptMs = s.hostLastMs[plan.host] = nowMs
-    if (M.classifyFetch(0, answer(plan.source, nowMs - start)).ok) {
+    const result = M.classifyFetch(0, answer(plan.source, nowMs - start, from(log, plan.source).length))
+    if (result.ok) {
+      s.health[plan.source] = healthy()[plan.source]
       s.lastSuccessMs = nowMs
       s.lastQuery = plan.query
-    }
+    } else s.health[plan.source] = M.sourceFailed(s.health[plan.source], nowMs, result.retryAfterMs, 0.5)
   }
 }
 const from = (log, source) => log.filter(r => r.source === source)
@@ -575,6 +591,45 @@ test("the closed bar never asks adsb.lol in a day", () => {
   assert.equal(from(log, "adsb.lol").length, 0)
   assert.equal(from(requests({ hours: 1, open: true, view: { ...LHR, radiusNm: 250 } }), "adsb.lol").length, 240, "the open panel does")
   assert.equal(from(requests({ hours: 1, feedSource: "adsb.lol" }), "adsb.lol").length, 60, "so does the bar when told to")
+})
+
+test("a spent daily quota hands over at once and is left alone until Retry-After", () => {
+  // adsb.lol answers 500 requests, then says to come back in 8 h 20 min.
+  const waitMs = 30000 * 1000
+  const log = requests({ hours: 12, open: true, view: { ...LHR, radiusNm: 250 },
+                         answer: (source, nowMs, n) => source === "adsb.lol" && n > 500 ? "429 30000" : "200 " })
+  const refused = log.findIndex((r, i) => i >= 500 && r.source === "adsb.lol")
+  assert.equal(refused, 500, "adsb.lol carries the panel until its quota is spent")
+  const next = log[refused + 1]
+  assert.equal(next.source, "adsb.fi")
+  assert.equal(next.atMs - log[refused].atMs, M.FEED_GAP_MS, "the very next request goes to the other source")
+  const probe = log.slice(refused + 1).find(r => r.source === "adsb.lol")
+  assert.ok(probe.atMs - log[refused].atMs >= waitMs, `asked again after ${(probe.atMs - log[refused].atMs) / 1000} s`)
+  assert.ok(probe.atMs - log[refused].atMs < waitMs + 15000, "but it does get the feed back")
+  const gaps = log.slice(1).map((r, i) => r.atMs - log[i].atMs)
+  assert.ok(Math.max(...gaps) <= 15000, "the panel never waits longer than usual")
+})
+
+test("a 429 without a usable Retry-After, or with a short one, backs off as before", () => {
+  for (const code of ["429 ", "429 soon", "429 0", "429 1", "503 30000"]) {
+    const log = requests({ hours: 1, open: true, view: { ...LHR, radiusNm: 250 },
+                           answer: source => source === "adsb.lol" ? code : "200 " })
+    assert.deepEqual(log.slice(0, 4).map(r => r.source), ["adsb.lol", "adsb.lol", "adsb.lol", "adsb.fi"], code)
+    assert.ok(from(log, "adsb.fi").length > from(log, "adsb.lol").length * 3, code + ": adsb.fi carries the feed")
+  }
+})
+
+test("a clock that steps back during a quota wait does not hold the feed", () => {
+  const set = 1.8e12, hour = HOUR_MS
+  const spent = M.sourceFailed(healthy()["adsb.lol"], set, 8 * hour, 0.5)
+  const fresh = healthy()["adsb.fi"]
+  const pick = (nowMs, fi) => ({ ...M.chooseSource({ "adsb.lol": spent, "adsb.fi": fi || fresh }, nowMs, "adsb.lol") })
+  assert.deepEqual(pick(set + 7 * hour), { source: "adsb.fi", atMs: set + 7 * hour }, "no step: the wait stands")
+  assert.deepEqual(pick(set + 8 * hour), { source: "adsb.lol", atMs: set + 8 * hour }, "and ends on time")
+  assert.deepEqual(pick(set + hour), { source: "adsb.fi", atMs: set + hour }, "a step back to a time within the wait")
+  assert.deepEqual(pick(set - 2 * hour), { source: "adsb.lol", atMs: set - 2 * hour }, "a step back past it: ask again")
+  const both = M.sourceFailed(fresh, set, 8 * hour, 0.5)
+  assert.equal(pick(set - 2 * hour, both).atMs, set - 2 * hour, "also when both sources wait")
 })
 
 // ------------------------------------------------------ summary and meta
