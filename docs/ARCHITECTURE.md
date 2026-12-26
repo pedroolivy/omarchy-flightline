@@ -43,6 +43,8 @@ tools/                 build-textures.sh, sdfbake.c, geo2bin.py, build-shaders.s
                        build-terrain.sh, terrainbake.c
 tests/                 model.test.mjs, sky.test.mjs, feed/ (python), repo/ (python),
                        service/ (run.sh: the real Service.qml in Quickshell with a fake curl),
+                       shell/ (run.sh: the real BarWidget.qml drawn by the installed Omarchy
+                       shell; skips without one),
                        offscreen/ (qml render tests: run.sh, globeview.sh, lookup.sh, bench.sh,
                        FakeService.qml, Shots.qml)
 docs/ARCHITECTURE.md   this file
