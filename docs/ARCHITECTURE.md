@@ -202,7 +202,10 @@ or network error back off exponentially (5 s → 120 s, jitter) and after 3
 consecutive lol failures use adsb.fi (centre only, radius ≤ 250) until lol
 recovers. A failure of `flightline-feed` itself (crash, missing python3) is
 reported as the helper's, backs off the same way, and is never counted
-against the source. Settings: `feedSource` (`adsb.lol` | `adsb.fi`, the
+against the source. When the wall clock steps back (NTP correcting a fast
+hardware clock), times recorded before the step count as long past, so the
+next feed request may come early once but never waits for the clock to catch
+up. Settings: `feedSource` (`adsb.lol` | `adsb.fi`, the
 preferred source; v0.1's `dataSource` key is ignored because v0.1 saved
 `adsb.fi` on every entry) and `wideQueries` (`false` holds adsb.lol to
 250 NM too). Every on/off setting takes a boolean or the string "true" or

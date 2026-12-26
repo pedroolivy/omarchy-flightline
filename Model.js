@@ -486,6 +486,13 @@ function backoffMs(failures, rand) {
   return Math.round(clamp(jittered, BACKOFF_MIN_MS, BACKOFF_MAX_MS))
 }
 
+// A stamp more than `maxAheadMs` in the future was taken before the wall clock
+// stepped back (NTP correcting a fast hardware clock), so it counts as long
+// past. Clamped to now instead, it would start the wait over on every plan.
+function stampMs(ms, nowMs, maxAheadMs) {
+  return ms > nowMs + maxAheadMs ? 0 : ms || 0
+}
+
 // Which source to use next and the earliest time it may be asked. `health`
 // maps source → { failures, retryAtMs }. The preferred source (adsb.lol
 // unless the feedSource setting says adsb.fi) is used until it failed
@@ -496,16 +503,19 @@ function chooseSource(health, nowMs, preferred) {
   var second = first === "adsb.lol" ? "adsb.fi" : "adsb.lol"
   var a = health && health[first] || { failures: 0, retryAtMs: 0 }
   var b = health && health[second] || { failures: 0, retryAtMs: 0 }
-  if (a.failures < FALLBACK_AFTER || nowMs >= a.retryAtMs)
-    return { source: first, atMs: Math.max(nowMs, a.retryAtMs) }
-  if (b.retryAtMs <= a.retryAtMs) return { source: second, atMs: Math.max(nowMs, b.retryAtMs) }
-  return { source: first, atMs: a.retryAtMs }
+  var aAtMs = stampMs(a.retryAtMs, nowMs, BACKOFF_MAX_MS)
+  var bAtMs = stampMs(b.retryAtMs, nowMs, BACKOFF_MAX_MS)
+  if (a.failures < FALLBACK_AFTER || nowMs >= aAtMs)
+    return { source: first, atMs: Math.max(nowMs, aAtMs) }
+  if (bAtMs <= aAtMs) return { source: second, atMs: Math.max(nowMs, bAtMs) }
+  return { source: first, atMs: aAtMs }
 }
 
 // Decide the next feed request. `s` holds:
 //   nowMs, mode, query (from feedQuery), viewRadiusNm (region only), centre,
 //   lastQuery, lastSuccessMs, lastAttemptMs, cadenceMs, force,
 //   health (see chooseSource), hostLastMs (host → last request time),
+//   helperRetryAtMs (optional, when a broken flightline-feed may run again),
 //   preferred (optional, "adsb.lol" | "adsb.fi": the feedSource setting),
 //   wide (optional, false holds adsb.lol to 250 NM: the wideQueries setting)
 // Returns { source, query, url, host, atMs, covered } or null when idle.
@@ -513,7 +523,8 @@ function chooseSource(health, nowMs, preferred) {
 // Fresh data that still covers what is wanted waits for the cadence; a view
 // that moved outside the last answer is fetched right away. Either way no
 // request comes sooner than FEED_GAP_MS after the previous one, HOST_GAP_MS
-// after anything else sent to that host, or before the source's backoff.
+// after anything else sent to that host, or before the source's or the
+// helper's backoff.
 function planFetch(s) {
   if (!s || !s.query) return null
   var pick = chooseSource(s.health, s.nowMs, s.preferred)
@@ -521,16 +532,18 @@ function planFetch(s) {
   var need = s.mode === "region" && finite(s.viewRadiusNm) ? Math.min(q.radiusNm, s.viewRadiusNm) : q.radiusNm
   var last = s.lastQuery
   var covered = !!last && queryCovers(last.lat, last.lon, last.radiusNm, q.lat, q.lon, need)
-  var due = s.force || !covered ? (s.lastAttemptMs || 0) + FEED_GAP_MS : (s.lastSuccessMs || 0) + s.cadenceMs
+  var due = s.force || !covered ? stampMs(s.lastAttemptMs, s.nowMs, 0) + FEED_GAP_MS
+                                : stampMs(s.lastSuccessMs, s.nowMs, 0) + s.cadenceMs
   var host = SOURCE_HOSTS[pick.source]
-  var hostLast = s.hostLastMs && s.hostLastMs[host] ? s.hostLastMs[host] : 0
+  var hostLast = stampMs(s.hostLastMs && s.hostLastMs[host], s.nowMs, 0)
   return {
     source: pick.source,
     query: q,
     url: feedUrl(pick.source, q.lat, q.lon, q.radiusNm),
     host: host,
     covered: covered,
-    atMs: Math.max(s.nowMs, due, pick.atMs, hostLast + HOST_GAP_MS)
+    atMs: Math.max(s.nowMs, due, pick.atMs, hostLast + HOST_GAP_MS,
+                   stampMs(s.helperRetryAtMs, s.nowMs, BACKOFF_MAX_MS))
   }
 }
 

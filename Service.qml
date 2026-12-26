@@ -481,6 +481,7 @@ Item {
       force: forceNext,
       health: sourceHealth,
       hostLastMs: hostLastMs,
+      helperRetryAtMs: helperRetryAtMs,
       preferred: feedSource,
       wide: wideQueries
     })
@@ -501,7 +502,7 @@ Item {
       if (status === "loading") status = "idle"
       return
     }
-    feedTimer.interval = Math.max(0, Math.max(plan.atMs, helperRetryAtMs) - Date.now())
+    feedTimer.interval = Math.max(0, plan.atMs - Date.now())
     feedTimer.restart()
   }
 
@@ -514,7 +515,7 @@ Item {
     if (fetching) return
     var plan = planNow()
     if (!plan) return
-    if (Math.max(plan.atMs, helperRetryAtMs) > Date.now() + 50) {
+    if (plan.atMs > Date.now() + 50) {
       schedule()
       return
     }
