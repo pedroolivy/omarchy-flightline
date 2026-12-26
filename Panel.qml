@@ -94,13 +94,14 @@ Panel {
   readonly property double nowMs: globe.nowMs
 
   function setLens(name) {
-    var next = name === "lookup" ? "lookup" : "globe"
-    if (next === lens) return
-    lens = next
-    // Look up wants the air around home; the globe asks for its own view
-    // again when it shows (GlobeView settles on becoming visible).
-    if (lens === "lookup" && service && hasHome) service.setView(home.lat, home.lon, 220)
+    lens = name === "lookup" ? "lookup" : "globe"
   }
+
+  // Look up wants the air around home, wherever home is while it shows (a
+  // Service.homeKey, "" otherwise). The globe asks for its own view again when
+  // it shows (GlobeView settles on becoming visible).
+  readonly property string skyHome: opened && lens === "lookup" && service ? service.homeKey : ""
+  onSkyHomeChanged: if (skyHome) service.setView(service.home.lat, service.home.lon, 220)
 
   // First open of the session: the whole Earth, then a glide home once the
   // textures are in. Later opens keep the last view, like other panels.

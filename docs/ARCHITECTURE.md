@@ -240,7 +240,8 @@ got no answer: no network, HTTP 429, 5xx; else ""), `flightQuery`, `locating`,
 
 Functions: `setPanelOpen(panel, open)` (every Panel instance, also on
 destruction, so one monitor's panel closing never hides another's),
-`setView(lat, lon, visibleRadiusNm)` (panel calls on settle),
+`setView(lat, lon, visibleRadiusNm)` (panel calls on settle; for Look up, with
+220 NM around home, when the lens shows and when home moves while it does),
 `refresh()`, `meta()` → parsed meta object for the current `trafficRev`
 (cached; `null` if none), `aircraftAt(i)` → `{hex, cs, ty, rg, op, lat, lon,
 alt, gs, trk, t, vr, sq, cat, flags}` from meta, `routeFor(callsign)`
