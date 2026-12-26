@@ -854,7 +854,7 @@ Panel {
                   width: parent.width
                   placeholderText: root.searchMode === "home" ? "Search a city…" : "Lisbon, TAM3054, LA 3054, PR-XMA…"
                   onTextEdited: root.onSearchEdited(text)
-                  Keys.onEscapePressed: root.cancelEditingLocation()
+                  Keys.onEscapePressed: { if (root.service) root.service.cancelLocate(); root.cancelEditingLocation() }
                   Keys.onDownPressed: root.suggestionIndex = Math.min(root.suggestionIndex + 1, Math.max(0, root.resultCount - 1))
                   Keys.onUpPressed: root.suggestionIndex = Math.max(0, root.suggestionIndex - 1)
                   onAccepted: root.acceptSearch()
