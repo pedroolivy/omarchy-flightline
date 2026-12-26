@@ -163,7 +163,8 @@ Item {
 
   function ensureFallbackLocation() {
     if (hasHome || ipProc.running || locationRetryTimer.running) return
-    // Same service Omarchy's weather panel uses for its auto-detect.
+    // wttr.in places the IP address. Omarchy's weather panel asks
+    // geo.omarchy.org first and falls back to this lookup.
     ipProc.command = curlArgs("https://wttr.in/?format=j1", 15)
     ipProc.running = true
   }
