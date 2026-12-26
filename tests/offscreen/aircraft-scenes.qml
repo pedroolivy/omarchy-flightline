@@ -4,8 +4,8 @@ import "../.."
 import "../../Model.js" as Model
 
 // The aircraft layers in GlobeView's stack and with GlobeView's numbers
-// (fitRadius, radius for a visible radius, Model.spritePxFor, maxAge by
-// mode), over the whole world's traffic from a saved answer (WORLD_JSON).
+// (fitRadius, radius for a visible radius, Model.spritePxFor, maxAge), over
+// the whole world's traffic from a saved answer (WORLD_JSON).
 // Renders work on a v2.0 tree too, which simply has no trails or shadows.
 //
 // Args after the out dir and the fixture: palette (dark | light | warm),
