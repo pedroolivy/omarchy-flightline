@@ -24,7 +24,7 @@ why); the formats, properties and budgets it set for v2.1 are folded in here.
 ## Layout
 
 ```
-manifest.json          service + bar-widget (v2.1.0)
+manifest.json          service + bar-widget
 Service.qml            data engine, location, search, routes        (owner: service)
 flightline-feed        python3 helper: feed JSON → PPM + meta + summary (owner: feed)
 flightline-locate      Wi-Fi → BeaconDB helper (unchanged from v0.1)
@@ -45,7 +45,8 @@ tests/                 model.test.mjs, sky.test.mjs, feed/ (python), repo/ (pyth
                        service/ (run.sh: the real Service.qml in Quickshell with a fake curl),
                        shell/ (run.sh: the real BarWidget.qml drawn by the installed Omarchy
                        shell; skips without one),
-                       offscreen/ (qml render tests: run.sh, globeview.sh, lookup.sh, bench.sh,
+                       offscreen/ (qml render tests: run.sh, aircraft.sh, globeview.sh, lookup.sh,
+                       globe-idle.sh, globe-shimmer.sh, bench.sh, aircraft-bench.sh,
                        FakeService.qml, Shots.qml)
 docs/ARCHITECTURE.md   this file
 docs/VISUAL.md         art direction: palettes, moods by zoom, the look of each layer
@@ -326,8 +327,8 @@ dark ones mix towards the foreground, and night only dims them (`night`
 - Relief and sea (v2.1): `shelf` (shallow sea), `deep` (the abyss),
   `highland` (hypsometric tint), `snow` (alpha = strength), `shade` and
   `sheen` (the hillshade's dark and lit sides), `twilight` (dusk hue
-  `mix(accent, urgent, 0.5)`; alpha = how far the hue turns, it never adds
-  light), `isobath`, `glint`, `star`.
+  `mix(accent, urgent, 0.5)`, 0.3 on light themes; alpha = how far the hue
+  turns, it never adds light), `isobath`, `glint`, `star`.
 - Aircraft: `ground`, `low`, `mid`, `high` (muted → accent → foreground),
   `selected`, `emergency`, `halo`, `shadow` (background × 0.3).
 - Labels: `label`, `labelDim`, `labelHalo`, `city`, `tooltip`,
@@ -481,7 +482,7 @@ the world answer of 9,316 aircraft (GPU times: see the note under the table).
 | Feed update, summary path | < 2 ms on the GUI thread | unchanged |
 | Feed update, meta | ≤ 1 meta.json parse per revision: on demand, or warmed at idle while the panel is open (~20 ms world, a few ms region) | once per revision |
 | Texture VRAM | ≤ 80 MiB | 62 MiB (≈ 46) |
-| Shipped size (no tests, docs, tools) | ≤ 8 MB | 7.19 MB = 6.86 MiB (3.05 MiB) |
+| Shipped size (no tests, docs, tools) | ≤ 8 MB | 7.4 MB = 7.1 MiB (3.05 MiB) |
 
 GPU times come from GL timer queries per layer, with Qt's own GLSL 150 shaders,
 v2.0 and v2.1 drawn alternately in every frame and both orders averaged, so
