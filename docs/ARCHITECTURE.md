@@ -304,9 +304,7 @@ like an atlas's hypsometric steps: clean shapes instead of smoke.
 
 Every layer is one ShaderEffect with a constant mesh: moving the camera writes
 uniforms only. The shadow and trail layers share Aircraft's double-buffered
-texture swap, so they never show another revision than the sprites. Globe's
-built-in route arc (`routeVisible`, the `routeFrom*`/`routeTo*`/`routeAt*`
-uniforms) still works but GlobeView keeps it off: RouteArc replaces it.
+texture swap, so they never show another revision than the sprites.
 
 ## GlobePalette.qml — colours
 
@@ -341,8 +339,8 @@ LookUp.
 only; nothing animates by itself), `sunVector` (vector3d, ECEF unit, from
 `sunFor(date)`), `nightStrength` (0..1), colours (`color`): `spaceColor`,
 `oceanColor`, `landColor`, `coastColor`, `borderColor`, `gridColor`,
-`glowColor`, `lightsColor`, `homeColor`, `routeColor`, `routeRestColor`,
-`liveColor`, and since v2.1 `shelfColor`, `deepColor`, `highlandColor`,
+`glowColor`, `lightsColor`, `homeColor`, `liveColor`,
+and since v2.1 `shelfColor`, `deepColor`, `highlandColor`,
 `snowColor`, `shadeColor`, `sheenColor`, `twilightColor`, `isobathColor`,
 `glintColor`, `starColor` (defaults derive from the v2.0 colours, so a view
 that only sets those still gets a matching globe); toggles: `showGraticule`,
@@ -351,10 +349,8 @@ relief, snow, sea-floor depth, isobaths), `showIsobaths`, `showStars` (the
 shader also requires a dark ocean); `reliefStrength` (hillshade gain, 1);
 overlays (all drawn analytically in the fragment shader, zero CPU):
 `homeLat`, `homeLon`, `homeRingNm` (≤ 0 = no home), `liveLat`, `liveLon`,
-`liveRadiusNm` (≤ 0 = hidden; the live-data boundary), `routeFromLat/Lon`,
-`routeToLat/Lon`, `routeAtLat/Lon` and `routeVisible` (the legacy route).
-Read-only: `ready`, `hasTerrain`, `terrainSize`, `terrainInfo`
-(width, height, on, strength).
+`liveRadiusNm` (≤ 0 = hidden; the live-data boundary). Read-only: `ready`,
+`hasTerrain`, `terrainSize`, `terrainInfo` (width, height, on, strength).
 
 Samplers: earth (binding 1), lights (2), terrain (3). The textures load the
 first time `active` is true, in one Loader; `ready` waits for earth and
