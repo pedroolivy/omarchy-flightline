@@ -36,9 +36,11 @@ run() {  # run <case> <online|offline|HTTP status> <result to expect> [weather.j
   # Nor does a Wi-Fi case whose helper has not answered.
   case $1 in wifi*) grep -q '^located' "$dir/curl.log" || result="no answer from the Wi-Fi helper" ;; esac
   # A saved home needs no lookup, also before the widget has handed it over.
-  case $1 in saved-city)
-    if grep -q -e wttr.in -e geocoding "$dir/curl.log"; then result="looked the location up although a city was saved"; fi ;;
-  esac
+  # The name of a weather location needs the geocoder, and wttr.in only when that fails.
+  case $1 in saved-city) unasked="wttr.in geocoding" ;; weather-name) unasked=wttr.in ;; *) unasked= ;; esac
+  for host in $unasked; do
+    if grep -q "$host" "$dir/curl.log"; then result="asked $host, which this case does not need"; fi
+  done
   case $result in
     "$3 after "*) echo "ok   $1: $result" ;;
     *)
@@ -58,6 +60,7 @@ run flight-rate-limited 429 "flight notfound, could not ask"
 run airline-unknown 404 "flight notfound"
 run airline-outage 503 "flight notfound, could not ask"
 run saved-city online "home from manual"
+run weather-name online "home from omarchy" '{"name": "Town"}'
 run wifi online "home from wifi"
 run wifi-then-city online "home from manual"
 run wifi-then-cancel online "home from ip"
