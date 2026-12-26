@@ -81,9 +81,9 @@ picture when something does.
 
 ## Aircraft
 
-- **World zoom:** a field of dots, each with a small soft glow (added light on dark themes, a tint on
-  light ones), so the corridors read as light; tails are short and faint here, flow rather than a
-  white-out.
+- **World zoom:** a field of dots, each with a small soft glow (a tint on every theme, never added
+  light, which would turn dense corridors white), so the corridors read as light; tails are short and
+  faint here, flow rather than a white-out.
 - **Trails:** comet tails on airborne aircraft, run backwards along the great circle the sprite flies
   on, tapered to nothing, in the aircraft's colour but dimmer; about 10–40 px on screen, longer for
   faster aircraft. None for ground traffic or stale aircraft.

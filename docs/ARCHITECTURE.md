@@ -382,8 +382,10 @@ accent → foreground), `selectedColor`, `emergencyColor`, `haloColor`,
 covers, from the zoom, 1..900 s), `trailWidth`, `trailStrength` (fainter at
 world zoom, where thousands overlap), `shadowStrength` (fades in with the
 glyphs, 4 → 5.5 px), `shadowPx` (offset at FL400; 15 % of it on the ground),
-`glow` and `glowAdditive` (light around the world-zoom dots: added on dark
-themes, a tint on light ones; `lightBackdrop` from the halo's luminance).
+`glow` (0..1, a tint around the world-zoom dots on every theme, weaker on
+light ones; `lightBackdrop` from the halo's luminance) and `glowAdditive` (0;
+1 adds the glow as light, which has no ceiling: over the US and Europe it
+turns into a white plateau that hides the dots and the city names).
 Constant capacity 10,240 (GridMesh `(3·cap − 1) × 1`).
 
 Uniform `drawLayer`: 0 sprites, 1 selected/hovered (two slots, larger,
