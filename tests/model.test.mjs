@@ -690,6 +690,29 @@ test("wideQueries off holds adsb.lol to 250 NM", () => {
   assert.equal(M.planFetch(base).url, "https://api.adsb.lol/v2/point/0.0000/0.0000/10800")
 })
 
+// ------------------------------------------------------ on/off settings
+
+// `omarchy bar set <id> showLabels false` stores the string "false"; only
+// --json stores the boolean. Runs the real binding of every boolean setting.
+test("on/off settings take what omarchy bar set stores, a string or a boolean", () => {
+  const read = file => readFileSync(join(here, "..", file), "utf8")
+  const qml = read("Service.qml") + read("Panel.qml")
+  const keys = JSON.parse(read("manifest.json")).barWidget.schema.filter(s => s.type === "boolean").map(s => s.key)
+  assert.ok(keys.includes("wideQueries") && keys.includes("showLabels"))
+  const wrong = []
+  for (const key of keys) {
+    const binding = new RegExp(`property bool ${key}: (.+)`).exec(qml)
+    assert.ok(binding, `no binding for ${key}`)
+    const evaluate = new Function("Model", "setting", "return " + binding[1])
+    for (const [stored, expected] of [["false", false], [false, false], ["true", true], [true, true], [undefined, true]]) {
+      const settings = { [key]: stored }
+      const got = evaluate(M, (name, fallback) => settings[name] ?? fallback)
+      if (got !== expected) wrong.push(`${key} ${JSON.stringify(stored)} reads ${got}`)
+    }
+  }
+  assert.deepEqual(wrong, [])
+})
+
 // ------------------------------------------------------------ the camera
 
 test("reckon matches destination() and stops at maxAge", () => {
