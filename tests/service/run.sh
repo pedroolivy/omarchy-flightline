@@ -1,7 +1,8 @@
 #!/bin/sh
 # Start the real Service.qml in a real Quickshell (no window, a fake curl and
-# Wi-Fi helper, a throwaway HOME) and check that it finds a home location, what
-# it says after a flight search, and that a late Wi-Fi answer changes nothing.
+# Wi-Fi helper, a throwaway HOME) and check that it finds a home location, asks
+# nobody when a city is saved, what it says after a flight search, and that a
+# late Wi-Fi answer changes nothing.
 #
 #   tests/service/run.sh             needs quickshell; about 20 s, no request leaves the machine
 #
@@ -34,6 +35,10 @@ run() {  # run <case> <online|offline|HTTP status> <result to expect> [weather.j
   fi
   # Nor does a Wi-Fi case whose helper has not answered.
   case $1 in wifi*) grep -q '^located' "$dir/curl.log" || result="no answer from the Wi-Fi helper" ;; esac
+  # A saved home needs no lookup, also before the widget has handed it over.
+  case $1 in saved-city)
+    if grep -q -e wttr.in -e geocoding "$dir/curl.log"; then result="looked the location up although a city was saved"; fi ;;
+  esac
   case $result in
     "$3 after "*) echo "ok   $1: $result" ;;
     *)
@@ -52,6 +57,7 @@ run flight-offline offline "flight notfound, could not ask"
 run flight-rate-limited 429 "flight notfound, could not ask"
 run airline-unknown 404 "flight notfound"
 run airline-outage 503 "flight notfound, could not ask"
+run saved-city online "home from manual"
 run wifi online "home from wifi"
 run wifi-then-city online "home from manual"
 run wifi-then-cancel online "home from ip"

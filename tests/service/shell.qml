@@ -30,6 +30,9 @@ ShellRoot {
     source: "file://" + Quickshell.env("SERVICE")
     onLoaded: {
       test.startMs = Date.now()
+      // The bar widget hands over its shell.json entry. In the shell it loads after the service.
+      if (test.name === "saved-city") widgetLoads.start()
+      else item.settings = ({})
       if (test.name.startsWith("flight-")) item.findFlight("TAM3054")
       // Only adsbdb can turn this airline into a callsign prefix.
       else if (test.name.startsWith("airline-")) item.findFlight("ZZ 3054")
@@ -41,6 +44,12 @@ ShellRoot {
         if (test.name === "wifi-then-cancel-then-wifi") secondPress.start()
       }
     }
+  }
+
+  Timer {
+    id: widgetLoads
+    interval: 300
+    onTriggered: service.item.settings = ({ homeName: "City", homeLat: 5.5, homeLon: 6.5, homeSource: "manual" })
   }
 
   // Pressed again while the cancelled lookup still runs.
