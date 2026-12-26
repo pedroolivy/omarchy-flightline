@@ -1,0 +1,20 @@
+#!/bin/sh
+# The curl that tests/service/run.sh puts first in PATH: it never opens a
+# connection. The location services answer once $TEST_DIR/online exists; any
+# other host, and every host before that, fails like a name lookup offline.
+for url; do :; done                           # the URL is the last argument
+answer=
+case $url in
+  https://wttr.in/*)
+    answer='{"nearest_area": [{"latitude": "1.5", "longitude": "2.5", "areaName": [{"value": "Area"}]}]}' ;;
+  https://geocoding-api.open-meteo.com/*)
+    answer='{"results": [{"name": "Town", "latitude": 3.5, "longitude": 4.5}]}' ;;
+esac
+if [ -n "$answer" ] && [ -e "$TEST_DIR/online" ]; then
+  echo "answered $url" >> "$TEST_DIR/curl.log"
+  echo "$answer"
+  exit 0
+fi
+echo "refused $url" >> "$TEST_DIR/curl.log"
+echo "curl: (6) Could not resolve host" >&2
+exit 6

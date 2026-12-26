@@ -41,8 +41,10 @@ shaders/*.vert|frag    GLSL 440 sources; shaders/*.qsb baked outputs   (owner: s
 assets/earth.png, assets/lights.png, assets/terrain.png, assets/places.json (owner: assets)
 tools/                 build-textures.sh, sdfbake.c, geo2bin.py, build-shaders.sh, build-geo.py,
                        build-terrain.sh, terrainbake.c
-tests/                 model.test.mjs, sky.test.mjs, feed/ (python), offscreen/ (qml render
-                       tests: run.sh, globeview.sh, lookup.sh, bench.sh, FakeService.qml, Shots.qml)
+tests/                 model.test.mjs, sky.test.mjs, feed/ (python), repo/ (python),
+                       service/ (run.sh: the real Service.qml in Quickshell with a fake curl),
+                       offscreen/ (qml render tests: run.sh, globeview.sh, lookup.sh, bench.sh,
+                       FakeService.qml, Shots.qml)
 docs/ARCHITECTURE.md   this file
 docs/VISUAL.md         art direction: palettes, moods by zoom, the look of each layer
 ```

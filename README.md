@@ -108,6 +108,7 @@ How it works, file formats and performance budgets:
 node tests/model.test.mjs && node tests/sky.test.mjs
 python3 -m unittest discover -s tests/feed       # FLIGHTLINE_FIXTURES=dir adds saved real answers
 python3 -m unittest discover -s tests/repo       # manifest, shaders, assets, shipped files
+tests/service/run.sh                             # the real Service.qml in Quickshell, with a fake curl
 WORLD_JSON=world.json tests/offscreen/run.sh     # GPU renders, offscreen
 ```
 

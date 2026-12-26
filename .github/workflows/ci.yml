@@ -65,17 +65,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: shellcheck --version
-      - run: shellcheck flightline-locate tools/*.sh tests/offscreen/*.sh
+      - run: shellcheck flightline-locate tools/*.sh tests/offscreen/*.sh tests/service/run.sh tests/service/bin/curl
 
   render:
     name: Offscreen renders (Arch Linux, Qt, llvmpipe)
     runs-on: ubuntu-latest
     container: archlinux:latest
     steps:
-      - name: Install Qt and Mesa
+      - name: Install Qt, Mesa and Quickshell
         run: |
           pacman -Syu --noconfirm --needed git python qt6-declarative qt6-shadertools \
-            mesa xorg-server-xvfb xorg-xauth ttf-dejavu imagemagick
+            mesa xorg-server-xvfb xorg-xauth ttf-dejavu imagemagick quickshell
       - uses: actions/checkout@v7
       - name: Bakes match the current Qt
         env:
@@ -83,6 +83,8 @@ jobs:
         run: python -B -m unittest -v test_repo.ShaderTest.test_bakes_match_a_fresh_bake
         working-directory: tests/repo
         continue-on-error: true
+      - name: The service finds a home, also after an offline start
+        run: tests/service/run.sh
       - name: Render the globe, aircraft and dead reckoning
         shell: bash
         env:
