@@ -233,8 +233,10 @@ home circle was empty),
 `airborneCount`, `worldCount` (airborne total of the last world fetch, -1 if
 none), `emergencies`, `lastUpdateMs`, `lastQuery {lat, lon, radiusNm}`,
 `routes` (callsign → route|null), `placeSuggestions`, `searchingPlaces`,
-`flightResults`, `flightStatus`, `flightQuery`, `locating`, `locateError`,
-`timeZone`, `version`.
+`flightResults`, `flightStatus` (""|searching|found|notfound), `flightError`
+(the sentence to show instead of "not in the air" when a lookup of this search
+got no answer: no network, HTTP 429, 5xx; else ""), `flightQuery`, `locating`,
+`locateError`, `timeZone`, `version`.
 
 Functions: `setPanelOpen(panel, open)` (every Panel instance, also on
 destruction, so one monitor's panel closing never hides another's),

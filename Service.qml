@@ -276,6 +276,7 @@ Item {
   // one at a time, spaced per host, and stop at the first aircraft found.
   property var flightResults: []
   property string flightStatus: ""     // "" | searching | found | notfound
+  property string flightError: ""      // a lookup of this search got no answer, so "notfound" proves nothing
   property string flightQuery: ""
   property var flightSteps: []
   property int flightSerial: 0
@@ -285,6 +286,7 @@ Item {
     flightSerial++
     flightQuery = String(text || "").trim()
     flightResults = []
+    flightError = ""
     flightSteps = lookups
     flightStatus = lookups.length ? "searching" : ""
     flightStepTimer.stop()
@@ -316,7 +318,7 @@ Item {
     flightSteps = flightSteps.slice(1)
     flightProc.serial = flightSerial
     flightProc.step = step
-    flightProc.command = curlArgs(url, step.kind === "iata" ? 8 : 10)
+    flightProc.command = curlArgs(url, step.kind === "iata" ? 8 : 10, true)
     flightProc.running = true
   }
 
@@ -330,6 +332,7 @@ Item {
     property int serial: 0
     property var step: null
     stdout: StdioCollector { id: flightOut; waitForEnd: true }
+    stderr: StdioCollector { id: flightErr; waitForEnd: true }
     onExited: function(exitCode) {
       if (flightProc.serial !== root.flightSerial) {
         // A newer search started while this one ran.
@@ -337,12 +340,15 @@ Item {
         return
       }
       var step = flightProc.step
-      if (step && step.kind === "iata") {
-        var prefixes = exitCode === 0 ? Model.parseAirlinePrefixes(flightOut.text, step.airline)
-                                      : Model.parseAirlinePrefixes("", step.airline)
+      var result = Model.classifyFetch(exitCode, flightErr.text)
+      // A 404 is an answer: there is no such airline or aircraft.
+      if (!result.ok && result.code !== 404)
+        root.flightError = "Could not ask " + (step.kind === "iata" ? "adsbdb" : "adsb.fi") + " right now (" + result.error + ")."
+      if (step.kind === "iata") {
+        var prefixes = Model.parseAirlinePrefixes(result.ok ? flightOut.text : "", step.airline)
         var expanded = prefixes.map(function(p) { return { kind: "callsign", value: p + step.number } })
         root.flightSteps = expanded.concat(root.flightSteps)
-      } else if (exitCode === 0) {
+      } else if (result.ok) {
         var parsed = Model.parseFeed(flightOut.text, Date.now())
         if (parsed.ok && parsed.aircraft.length) root.flightResults = parsed.aircraft.slice(0, 5)
       }

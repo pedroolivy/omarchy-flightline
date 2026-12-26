@@ -893,7 +893,7 @@ Panel {
                   textFormat: Text.PlainText
                   text: !root.service ? "" : root.service.flightStatus === "searching"
                     ? "Looking for " + root.service.flightQuery.toUpperCase() + " in the air…"
-                    : root.service.flightQuery.toUpperCase() + " is not in the air right now, or no receiver hears it."
+                    : root.service.flightError || root.service.flightQuery.toUpperCase() + " is not in the air right now, or no receiver hears it."
                   color: root.dim
                   font.family: Style.font.family
                   font.pixelSize: Style.font.caption
