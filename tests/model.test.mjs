@@ -526,6 +526,11 @@ test("planFetch: a wall clock that steps back does not hold the feed", () => {
   const held = Object.keys(cases).filter(name => waitForRequest({ ...s, ...cases[name] }, now) > 120000)
   assert.deepEqual(held, [], "each of these held the feed for more than the longest backoff")
   assert.equal(waitForRequest({ ...s, helperRetryAtMs: now + 120000 }, now), 120000, "a real helper backoff still counts")
+  // adsb.lol is still down and really backing off: the fallback must not wait for adsb.fi's stamp from the old clock.
+  const fallback = M.planFetch({ ...s, nowMs: now, health: { "adsb.lol": { failures: 5, retryAtMs: now + 100000 },
+                                                             "adsb.fi": { failures: 1, retryAtMs: ahead + 120000 } } })
+  assert.equal(fallback.source, "adsb.fi")
+  assert.equal(fallback.atMs, now, "the fallback source goes out now")
 })
 
 test("classifyFetch reads curl's exit code and status", () => {
