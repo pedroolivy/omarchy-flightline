@@ -491,13 +491,41 @@ test("planFetch: a region wider than adsb.fi allows is still covered by its answ
   const view = { ...LHR, radiusNm: 1000 }
   const query = M.feedQuery("region", view, ASP, 100)
   const h = healthy()
-  h["adsb.lol"] = { failures: 5, retryAtMs: 500000 }
+  h["adsb.lol"] = { failures: 5, retryAtMs: 200000 }
   const s = { nowMs: 100000, mode: "region", query, viewRadiusNm: 1000, centre: LHR, cadenceMs: 15000, health: h,
               hostLastMs: {}, lastQuery: { ...LHR, radiusNm: 250 }, lastSuccessMs: 95000, lastAttemptMs: 95000 }
   const plan = M.planFetch(s)
   assert.equal(plan.source, "adsb.fi")
   assert.equal(plan.covered, true)
   assert.equal(plan.atMs, 110000)
+})
+
+// Service waits until atMs, then plans again with the same stamps and sends the
+// request only if it is due by then. Returns that wait, given up on after 10 min.
+function waitForRequest(s, fromMs) {
+  let now = fromMs, at
+  while ((at = M.planFetch({ ...s, nowMs: now }).atMs) > now && at - fromMs < 600000) now = at
+  return at - fromMs
+}
+
+test("planFetch: a wall clock that steps back does not hold the feed", () => {
+  const query = M.feedQuery("home", null, ASP, 100)
+  const s = { mode: "home", query, centre: ASP, cadenceMs: 60000, health: healthy(), hostLastMs: {}, lastQuery: query,
+              lastSuccessMs: 0, lastAttemptMs: 0 }
+  // The stamps come from a clock 2 h ahead, which NTP has just corrected.
+  const now = 1.8e12, ahead = now + 7200000
+  const failing = n => ({ failures: n, retryAtMs: ahead + 120000 })
+  const cases = {
+    "last answer": { lastSuccessMs: ahead },
+    "last request": { lastAttemptMs: ahead, force: true },
+    "last request to the host": { hostLastMs: { "api.adsb.lol": ahead } },
+    "backoff of one source": { health: { ...healthy(), "adsb.lol": failing(1) } },
+    "backoff of both sources": { health: { "adsb.lol": failing(5), "adsb.fi": failing(5) } },
+    "backoff of the helper": { helperRetryAtMs: ahead + 120000 }
+  }
+  const held = Object.keys(cases).filter(name => waitForRequest({ ...s, ...cases[name] }, now) > 120000)
+  assert.deepEqual(held, [], "each of these held the feed for more than the longest backoff")
+  assert.equal(waitForRequest({ ...s, helperRetryAtMs: now + 120000 }, now), 120000, "a real helper backoff still counts")
 })
 
 test("classifyFetch reads curl's exit code and status", () => {
