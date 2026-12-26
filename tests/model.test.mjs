@@ -542,6 +542,41 @@ test("classifyFetch reads curl's exit code and status", () => {
   assert.equal(M.classifyFetch(0, "<html>404").code, 404, "status is the last three characters")
 })
 
+// ----------------------------------------------------- the feed over time
+
+const HOUR_MS = 3600000
+
+// The requests that Service sends in `hours`: it plans, waits until atMs, asks,
+// and keeps what the answer says. `answer(source, nowMs)` is what curl writes
+// out for the request.
+function requests({ hours, open = false, view = null, feedSource = "auto", answer = () => "200 " }) {
+  const start = 1.8e12, log = []
+  const mode = M.feedMode(open)
+  const s = { mode, query: M.feedQuery(mode, view, ASP, 100), viewRadiusNm: view ? view.radiusNm : NaN, cadenceMs: M.cadenceMs(mode, 0.5),
+              preferred: M.preferredSource(feedSource, mode), health: healthy(), hostLastMs: {},
+              lastQuery: null, lastSuccessMs: 0, lastAttemptMs: 0 }
+  for (let nowMs = start; ;) {
+    const plan = M.planFetch({ ...s, nowMs })
+    if (plan.atMs - start >= hours * HOUR_MS) return log
+    if (plan.atMs > nowMs) { nowMs = plan.atMs; continue }
+    log.push({ atMs: nowMs - start, source: plan.source })
+    s.lastAttemptMs = s.hostLastMs[plan.host] = nowMs
+    if (M.classifyFetch(0, answer(plan.source, nowMs - start)).ok) {
+      s.lastSuccessMs = nowMs
+      s.lastQuery = plan.query
+    }
+  }
+}
+const from = (log, source) => log.filter(r => r.source === source)
+
+test("the closed bar never asks adsb.lol in a day", () => {
+  const log = requests({ hours: 24 })
+  assert.equal(log.length, 1440, "once a minute")
+  assert.equal(from(log, "adsb.lol").length, 0)
+  assert.equal(from(requests({ hours: 1, open: true, view: { ...LHR, radiusNm: 250 } }), "adsb.lol").length, 240, "the open panel does")
+  assert.equal(from(requests({ hours: 1, feedSource: "adsb.lol" }), "adsb.lol").length, 60, "so does the bar when told to")
+})
+
 // ------------------------------------------------------ summary and meta
 
 const summaryLine = JSON.stringify({
@@ -699,10 +734,18 @@ test("routeProgress and ETA", () => {
 
 // ------------------------------------------------------ source settings
 
+test("feedSource: auto asks adsb.fi for the closed bar and adsb.lol for the open panel", () => {
+  for (const setting of ["auto", undefined, "", "nonsense"]) {
+    assert.equal(M.preferredSource(setting, "home"), "adsb.fi")
+    assert.equal(M.preferredSource(setting, "region"), "adsb.lol")
+  }
+  for (const setting of ["adsb.lol", "adsb.fi"])
+    for (const mode of ["home", "region"]) assert.equal(M.preferredSource(setting, mode), setting, "an explicit source wins")
+})
+
 test("feedSource: adsb.fi first when preferred, adsb.lol as its fallback", () => {
   const h = healthy()
   assert.deepEqual({ ...M.chooseSource(h, 1000, "adsb.fi") }, { source: "adsb.fi", atMs: 1000 })
-  assert.deepEqual({ ...M.chooseSource(h, 1000, "nonsense") }, { source: "adsb.lol", atMs: 1000 })
   h["adsb.fi"] = { failures: 3, retryAtMs: 40000 }
   assert.deepEqual({ ...M.chooseSource(h, 1000, "adsb.fi") }, { source: "adsb.lol", atMs: 1000 })
   assert.deepEqual({ ...M.chooseSource(h, 40000, "adsb.fi") }, { source: "adsb.fi", atMs: 40000 })

@@ -1,10 +1,10 @@
 #!/bin/sh
 # Start the real Service.qml in a real Quickshell (no window, a fake curl and
 # Wi-Fi helper, a throwaway HOME) and check that it finds a home location, asks
-# nobody when a city is saved, what it says after a flight search, and that a
-# late Wi-Fi answer changes nothing.
+# nobody when a city is saved, what it says after a flight search, that a late
+# Wi-Fi answer changes nothing, and which source carries the traffic.
 #
-#   tests/service/run.sh             needs quickshell; about 20 s, no request leaves the machine
+#   tests/service/run.sh             needs quickshell; about 25 s, no request leaves the machine
 #
 # The offline cases start with no network, which comes up 3 s later (shell.qml).
 # A number instead of "online" is the HTTP status that every host answers with.
@@ -14,8 +14,8 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM
 status=0
-# A copy, because the service starts the Wi-Fi helper that lies next to it.
-cp "$here/../../Service.qml" "$here/../../Model.js" "$here/bin/flightline-locate" "$tmp"
+# A copy, because the service starts the helpers that lie next to it.
+cp "$here/../../Service.qml" "$here/../../Model.js" "$here/../../flightline-feed" "$here/bin/flightline-locate" "$tmp"
 
 run() {  # run <case> <online|offline|HTTP status> <result to expect> [weather.json]
   dir=$tmp/$1
@@ -37,7 +37,14 @@ run() {  # run <case> <online|offline|HTTP status> <result to expect> [weather.j
   case $1 in wifi*) grep -q '^located' "$dir/curl.log" || result="no answer from the Wi-Fi helper" ;; esac
   # A saved home needs no lookup, also before the widget has handed it over.
   # The name of a weather location needs the geocoder, and wttr.in only when that fails.
-  case $1 in saved-city) unasked="wttr.in geocoding" ;; weather-name) unasked=wttr.in ;; *) unasked= ;; esac
+  # The feed asks one source only while that one answers.
+  case $1 in
+    saved-city) unasked="wttr.in geocoding" ;;
+    weather-name) unasked=wttr.in ;;
+    feed-closed) unasked=api.adsb.lol ;;
+    feed-open) unasked=opendata.adsb.fi ;;
+    *) unasked= ;;
+  esac
   for host in $unasked; do
     if grep -q "$host" "$dir/curl.log"; then result="asked $host, which this case does not need"; fi
   done
@@ -65,4 +72,8 @@ run wifi online "home from wifi"
 run wifi-then-city online "home from manual"
 run wifi-then-cancel online "home from ip"
 run wifi-then-cancel-then-wifi online "home from wifi"
+run feed-closed online "feed from adsb.fi"
+run feed-closed-adsb.lol online "feed from adsb.lol"
+run feed-open online "feed from adsb.lol"
+run feed-open-adsb.fi online "feed from adsb.fi"
 exit $status

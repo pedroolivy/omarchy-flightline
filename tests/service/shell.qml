@@ -4,7 +4,8 @@ import Quickshell.Io
 
 // One case of tests/service/run.sh: load the service, bring the network up,
 // report how the flight search ended or the first home it finds (or that it
-// found none) and quit. A Wi-Fi case reports the home it ends up with.
+// found none) and quit. A Wi-Fi case reports the home it ends up with, a feed
+// case the source of the first traffic.
 ShellRoot {
   id: test
 
@@ -17,6 +18,11 @@ ShellRoot {
   readonly property int wifiSettledMs: 2000
 
   readonly property string name: Quickshell.env("CASE")
+  // A feed case saves this home, next to a setting that only an older version
+  // knew: feed-<closed|open>[-<the feedSource setting>].
+  readonly property var feedCase: /^feed-(closed|open)-?(.*)$/.exec(name)
+  readonly property var city: ({ homeName: "City", homeLat: 5.5, homeLon: 6.5, homeSource: "manual" })
+  property bool errorShown: false
   property double startMs: 0
 
   function report(text) {
@@ -32,7 +38,13 @@ ShellRoot {
       test.startMs = Date.now()
       // The bar widget hands over its shell.json entry. In the shell it loads after the service.
       if (test.name === "saved-city") widgetLoads.start()
-      else item.settings = ({})
+      else if (test.feedCase) {
+        if (test.feedCase[1] === "open") {
+          item.setPanelOpen(test, true)
+          item.setView(5.5, 6.5, 5000)
+        }
+        item.settings = Object.assign({ wideQueries: "false", feedSource: test.feedCase[2] }, test.city)
+      } else item.settings = ({})
       if (test.name.startsWith("flight-")) item.findFlight("TAM3054")
       // Only adsbdb can turn this airline into a callsign prefix.
       else if (test.name.startsWith("airline-")) item.findFlight("ZZ 3054")
@@ -49,7 +61,7 @@ ShellRoot {
   Timer {
     id: widgetLoads
     interval: 300
-    onTriggered: service.item.settings = ({ homeName: "City", homeLat: 5.5, homeLon: 6.5, homeSource: "manual" })
+    onTriggered: service.item.settings = test.city
   }
 
   // Pressed again while the cancelled lookup still runs.
@@ -77,7 +89,10 @@ ShellRoot {
       var s = service.item
       if (!s) Qt.quit()
       else if (test.name.startsWith("wifi") && Date.now() - test.startMs < test.wifiSettledMs) return
-      else if (s.flightStatus) {
+      else if (test.feedCase && Date.now() - test.startMs < test.deadlineMs) {
+        test.errorShown = test.errorShown || s.status === "error"
+        if (s.trafficRev > 0) test.report("feed from " + s.activeSource + (test.errorShown ? ", error shown" : ""))
+      } else if (s.flightStatus) {
         if (s.flightStatus !== "searching") test.report("flight " + s.flightStatus + (s.flightError ? ", could not ask" : ""))
       } else if (s.hasHome) test.report("home from " + s.home.source)
       else if (Date.now() - test.startMs >= test.deadlineMs) test.report("no home")
