@@ -237,7 +237,9 @@ Without a choice there is no home: `weather.json` is not read, nothing is looked
 up, and the closed panel asks the feed for nothing. Versions before 2.3.0
 followed the weather location and then the IP address on their own; an entry
 that they left without a saved home counts as no choice. One source never stands
-in for another. The shell often starts before the network is up, so a failed
+in for another. When home goes, so does everything that may still point at it:
+the service's `view`, and the camera of every monitor's panel, which jumps back
+to the whole Earth (`Panel.leaveHome`). The shell often starts before the network is up, so a failed
 lookup is retried with the same backoff (5 s → 120 s, jitter); a name that
 Open-Meteo does not know is not asked again. Feed requests carry their centre
 rounded to 2 decimals (`Model.feedUrl`), so at most 0.8 km at the edge of a
@@ -282,8 +284,7 @@ alt, gs, trk, t, vr, sq, cat, flags}` from meta, `routeFor(callsign)`
 (async, fills `routes`), `routePlausible(route, lat, lon)` (aircraft within
 max(150 km, 15 % of route length) of the great circle), `searchPlaces(text)`,
 `findFlight(text)`, `saveHome(name, lat, lon, source, accuracyM)`,
-`followSource("omarchy"|"ip")`, `clearHome()` (no location from now on, and no
-`view`, because that may be home), `locateWithWifi()`, `cancelLocate()` (the Wi-Fi answer still to
+`followSource("omarchy"|"ip")`, `clearHome()` (no location from now on), `locateWithWifi()`, `cancelLocate()` (the Wi-Fi answer still to
 come is dropped; saving a home in the meantime drops it too).
 
 Routes come from adsbdb `GET /v0/callsign/{CS}` (origin/destination with

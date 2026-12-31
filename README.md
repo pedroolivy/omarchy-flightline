@@ -95,7 +95,9 @@ Positions come from community ADS-B networks ([adsb.lol](https://adsb.lol)
 and [adsb.fi](https://adsb.fi)), so coverage is thin in some regions. In the
 table, "the feed" is adsb.fi while the panel is closed and adsb.lol while it is
 open, unless you set `feedSource`. When one of the two fails, the other one gets
-the same requests. No location goes to any of them until you choose one.
+the same requests. Your location goes to none of them until you choose one:
+before that, an open panel asks for the traffic at the centre of the globe,
+which is 0° N, 0° E until you turn it.
 
 | Service | What it gets | When |
 |---------|--------------|------|
@@ -106,7 +108,7 @@ the same requests. No location goes to any of them until you choose one.
 | [Open-Meteo](https://open-meteo.com) | The text in the search box, also when it is a flight | While you type |
 | Open-Meteo | The name of your Omarchy weather location | When you chose that location and it has a name but no coordinates |
 | [wttr.in](https://wttr.in) | Only your IP address, to estimate where you are | When you chose "IP address", and at each start after that |
-| [BeaconDB](https://beacondb.net) | The hardware addresses, signal strengths and frequencies of up to 40 Wi-Fi access points nearby. Network names are not sent, and networks named `…_nomap` or `…_optout` are left out | When you press the Wi-Fi button |
+| [BeaconDB](https://beacondb.net) | The hardware addresses, signal strengths and frequencies of up to 40 Wi-Fi access points nearby. Network names are not sent, and networks named `…_nomap` or `…_optout` are left out. It is asked not to answer from your IP address | When you press the Wi-Fi button |
 
 Every service also sees your IP address and the user agent
 `Flightline/<version>`. Nothing is stored beyond your `shell.json` entry and
