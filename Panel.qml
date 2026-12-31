@@ -147,7 +147,6 @@ Panel {
   function goHome() {
     if (!hasHome) return
     positioned = true
-    homeAwaited = false
     globe.following = false
     flyHome(900)
   }
@@ -180,7 +179,22 @@ Panel {
     function onShownRevChanged() { Qt.callLater(root.fitHomeSpan) }
   }
 
-  onHasHomeChanged: if (hasHome && !positioned && opened) Qt.callLater(firstView)
+  // Home is gone: the choice was taken back, maybe in another monitor's panel,
+  // or another source has not answered yet. A globe left at the old home would
+  // ask the feed about it, so back to how the first open looks, without a glide
+  // that closing the panel could stop half-way.
+  function leaveHome() {
+    positioned = false
+    introPending = false
+    autoSpanNm = 0
+    globe.following = false
+    globe.setView(0, 0, 6000)
+  }
+
+  onHasHomeChanged: {
+    if (!hasHome) Qt.callLater(leaveHome)
+    else if (opened) Qt.callLater(firstView)
+  }
 
   // ------------------------------------------------------------ selection
   // The selection is a hex code: indexes change with every revision. The
@@ -211,6 +225,7 @@ Panel {
   function select(hex) {
     if (hex === selectedHex) return
     selectedHex = hex
+    if (hex) positioned = true
     if (!hex) {
       globe.following = false
       lastSelected = null
@@ -368,36 +383,29 @@ Panel {
       if (root.pendingTrack && root.service.flightStatus === "notfound") root.pendingTrack = false
     }
     function onHomeChanged() {
-      if (!root.service || !root.opened || !root.service.hasHome) return
-      if (root.service.home.source === "wifi" || root.homeAwaited) Qt.callLater(root.goHome)
+      if (root.service && root.service.home.source === "wifi" && root.opened) Qt.callLater(root.goHome)
     }
   }
 
   function pinView() {
     if (!service) return
+    positioned = true
     service.saveHome("Pinned spot", globe.centerLat, globe.centerLon, "manual", 0)
     cancelEditingLocation()
   }
 
-  // Finding home can take a moment; the globe glides there once it is known.
-  property bool homeAwaited: false
+  // Finding home can take a moment; firstView glides there once it is known.
   function followSource(source) {
     if (!service) return
     service.followSource(source)
     cancelEditingLocation()
-    homeAwaited = true
     Qt.callLater(goHome)
   }
 
-  // Back to how the first open looks: the whole Earth, no location.
   function forgetLocation() {
     if (!service) return
     service.clearHome()
     cancelEditingLocation()
-    homeAwaited = false
-    positioned = false
-    globe.following = false
-    globe.flyTo(0, 0, 6000, 900)
   }
 
   function sourceLabel() {

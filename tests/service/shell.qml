@@ -17,7 +17,7 @@ ShellRoot {
   // When a case has settled: the fake Wi-Fi helper answers after half a second,
   // the startup retry comes after 1.5 s, and a lookup that failed offline is
   // tried again 5.8 s in at the latest.
-  readonly property int settledMs: name.endsWith("-while-offline") ? 8000 : /^(unchosen|weather-)/.test(name) ? 3000
+  readonly property int settledMs: name.endsWith("-while-offline") ? 8000 : /^(unchosen|weather-|cleared-before)/.test(name) ? 3000
     : name.startsWith("wifi") ? 2000 : 0
 
   readonly property string name: Quickshell.env("CASE")
@@ -59,9 +59,12 @@ ShellRoot {
       }
       if (test.name === "cleared-home") {
         item.settings = test.city
+      }
+      if (test.name.startsWith("cleared-home")) {
         item.setPanelOpen(test, true)
         item.setView(5.5, 6.5, 100)
       }
+      if (test.name === "cleared-before-answer") takenBack.start()
       // The search comes once the closed bar's own request was refused.
       if (test.name === "flight-quota") item.settings = test.city
       else if (test.name.startsWith("flight-")) item.findFlight("TAM3054")
@@ -81,6 +84,13 @@ ShellRoot {
     id: widgetLoads
     interval: 300
     onTriggered: service.item.settings = test.city
+  }
+
+  // While wttr.in is still thinking.
+  Timer {
+    id: takenBack
+    interval: 500
+    onTriggered: service.item.clearHome()
   }
 
   // After the first lookup was refused, before the network is there.
@@ -115,8 +125,8 @@ ShellRoot {
       var s = service.item
       if (!s) Qt.quit()
       else if (Date.now() - test.startMs < test.settledMs) return
-      else if (test.name === "cleared-home") {
-        if (s.trafficRev === 0) return
+      else if (test.name.startsWith("cleared-") && !test.name.endsWith("-while-offline")) {
+        if (test.name !== "cleared-before-answer" && !(s.trafficRev > 0 && s.hasHome)) return
         s.clearHome()
         var asks = s.planNow() !== null           // with the panel still open
         s.setPanelOpen(test, false)

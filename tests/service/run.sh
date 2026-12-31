@@ -29,6 +29,7 @@ run() {  # run <case> <online|offline|HTTP status> <result to expect> [weather.j
   # The quota cases: that source answers 429 and asks for 8 h 20 min of rest.
   case $1 in
     feed-open-quota) echo "429 30000" > "$dir/api.adsb.lol" ;;
+    cleared-before-answer) touch "$dir/slow-wttr.in" ;;
     flight-quota) echo "429 30000" > "$dir/opendata.adsb.fi" ;;
   esac
   env -i PATH="$here/bin:$PATH" HOME="$dir/home" XDG_RUNTIME_DIR="$dir/run" TEST_DIR="$dir" CASE="$1" \
@@ -40,6 +41,7 @@ run() {  # run <case> <online|offline|HTTP status> <result to expect> [weather.j
     result="no lookup was refused while offline"
   fi
   # Nor does a Wi-Fi case whose helper has not answered.
+  [ "$1" != cleared-before-answer ] || grep -q 'answered 200 https://wttr.in' "$dir/curl.log" || result="wttr.in was not asked"
   case $1 in wifi*) grep -q '^located' "$dir/curl.log" || result="no answer from the Wi-Fi helper" ;; esac
   # Without a choice nobody is asked for anything. A saved home needs no lookup,
   # also before the widget has handed it over. Only the name of a weather
@@ -97,6 +99,9 @@ run weather-unset online "no home"
 run cleared-while-offline offline "no home"
 run cleared-weather-while-offline offline "no home" '{"name": "Town"}'
 run cleared-home online "no home, nothing to ask"
+run cleared-home-ip online "no home, nothing to ask"
+run cleared-home-weather online "no home, nothing to ask" '{"name": "Town"}'
+run cleared-before-answer online "no home, nothing to ask"
 run wifi online "home from wifi"
 run wifi-then-city online "home from manual"
 run wifi-then-cancel online "home from ip"

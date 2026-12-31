@@ -104,6 +104,11 @@ Item {
   }
   readonly property real savedLat: Model.numberOr(setting("homeLat", NaN), NaN)
   readonly property real savedLon: Model.numberOr(setting("homeLon", NaN), NaN)
+  // What a source said is worth nothing once it is no longer the chosen one.
+  onHomeSourceChanged: {
+    if (homeSource !== "omarchy") omarchyLocation = Model.parseOmarchyLocation("")
+    if (homeSource !== "ip") ipLocation = null
+  }
 
   // { name, lat, lon, source: homeSource, or "" without a home, accuracyM }
   readonly property var home: resolveHome()
@@ -113,7 +118,7 @@ Item {
   property var omarchyLocation: ({ name: "", lat: NaN, lon: NaN })
   property var omarchyGeocoded: null   // coordinates for a name-only weather location, NaN when nobody knows it
   property var ipLocation: null
-  property int locationFailures: 0       // failed IP lookups in a row while there is no home
+  property int locationFailures: 0       // failed lookups of the chosen source in a row while there is no home
 
   function resolveHome() {
     if (Model.isValidLatLon(savedLat, savedLon))
@@ -183,7 +188,10 @@ Item {
     locationFailures = 0
     locationRetryTimer.stop()
   }
-  onHasHomeChanged: resetLookUp()
+  onHasHomeChanged: {
+    resetLookUp()
+    if (!hasHome) view = null               // it may be the home that is gone
+  }
 
   Process {
     id: nameGeocodeProc
@@ -191,11 +199,9 @@ Item {
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
+        if (root.homeSource !== "omarchy") return
         // Nothing at all is a request that failed; an answer without a place is final.
-        if (!text) {
-          if (root.homeSource === "omarchy") root.retryLookUp()
-          return
-        }
+        if (!text) return root.retryLookUp()
         var rows = Model.parseGeocoding(text)
         root.omarchyGeocoded = { query: nameGeocodeProc.query, lat: rows.length ? rows[0].lat : NaN, lon: rows.length ? rows[0].lon : NaN }
         Qt.callLater(root.lookUpHome)       // the name may have changed meanwhile
@@ -208,9 +214,10 @@ Item {
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
+        if (root.homeSource !== "ip") return
         var area = Model.parseWttrArea(text)
         if (area) root.ipLocation = area
-        else if (root.homeSource === "ip") root.retryLookUp()
+        else root.retryLookUp()
       }
     }
   }
@@ -249,11 +256,10 @@ Item {
     if (source === "omarchy") omarchyLocationFile.reload()
   }
 
-  // No location from now on. The view goes too, because it may be home.
+  // No location from now on.
   function clearHome() {
     resetLookUp()
     saveHome("", NaN, NaN, "", 0)
-    view = null
   }
 
   // ------------------------------------------------------------ place search
@@ -508,6 +514,8 @@ Item {
   // A smaller circle is still "covered" by the last answer, but its count is not.
   onNearbyRadiusNmChanged: refresh()
   onPanelOpenChanged: {
+    // A weather.json whose folder did not exist yet is not being watched.
+    if (panelOpen && homeSource === "omarchy" && !hasHome) omarchyLocationFile.reload()
     // The parsed meta is the biggest thing Flightline holds; drop it.
     if (!panelOpen) releaseMeta()
     Qt.callLater(schedule)
