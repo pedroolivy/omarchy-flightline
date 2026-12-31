@@ -1,10 +1,11 @@
 #!/bin/sh
 # Start the real Service.qml in a real Quickshell (no window, a fake curl and
-# Wi-Fi helper, a throwaway HOME) and check that it finds a home location, asks
-# nobody when a city is saved, what it says after a flight search, that a late
-# Wi-Fi answer changes nothing, and which source carries the traffic.
+# Wi-Fi helper, a throwaway HOME) and check that it asks nobody before the user
+# chose a location or after they took the choice back, finds the home they
+# chose and asks nobody else for it, what it says after a flight search, that a
+# late Wi-Fi answer changes nothing, and which source carries the traffic.
 #
-#   tests/service/run.sh             needs quickshell; about 35 s, no request leaves the machine
+#   tests/service/run.sh             needs quickshell; about 60 s, no request leaves the machine
 #
 # The offline cases start with no network, which comes up 3 s later (shell.qml).
 # A number instead of "online" is the HTTP status that every host answers with.
@@ -40,12 +41,16 @@ run() {  # run <case> <online|offline|HTTP status> <result to expect> [weather.j
   fi
   # Nor does a Wi-Fi case whose helper has not answered.
   case $1 in wifi*) grep -q '^located' "$dir/curl.log" || result="no answer from the Wi-Fi helper" ;; esac
-  # A saved home needs no lookup, also before the widget has handed it over.
-  # The name of a weather location needs the geocoder, and wttr.in only when that fails.
+  # Without a choice nobody is asked for anything. A saved home needs no lookup,
+  # also before the widget has handed it over. Only the name of a weather
+  # location needs the geocoder, and wttr.in is asked only when the user chose it.
   # The feed asks one source only while that one answers.
   case $1 in
-    saved-city) unasked="wttr.in geocoding" ;;
-    weather-name) unasked=wttr.in ;;
+    unchosen*|weather-unset) unasked=https ;;
+    cleared-*offline) unasked=answered ;;
+    saved-city|weather-coordinates) unasked="wttr.in geocoding" ;;
+    *weather-name*) unasked=wttr.in ;;
+    online-from-start|offline-then-online) unasked=geocoding ;;
     feed-closed) unasked=api.adsb.lol ;;
     feed-open) unasked=opendata.adsb.fi ;;
     *) unasked= ;;
@@ -53,6 +58,13 @@ run() {  # run <case> <online|offline|HTTP status> <result to expect> [weather.j
   for host in $unasked; do
     if grep -q "$host" "$dir/curl.log"; then result="asked $host, which this case does not need"; fi
   done
+  # The home at 5.5123, 6.5987 goes out rounded.
+  if [ "$1" = weather-coordinates ] && ! grep -q '/lat/5.51/lon/6.60/' "$dir/curl.log"; then
+    result="the feed got another place than 5.51, 6.60"
+  fi
+  if [ "$1" = weather-name-unknown ] && [ "$(grep -c geocoding "$dir/curl.log")" != 1 ]; then
+    result="asked again for a name that nobody knows"
+  fi
   case $1 in *-quota)
     [ "$(grep -c 'answered 429' "$dir/curl.log")" = 1 ] || result="asked again before the Retry-After was over" ;;
   esac
@@ -66,6 +78,7 @@ run() {  # run <case> <online|offline|HTTP status> <result to expect> [weather.j
   esac
 }
 
+run unchosen online "no home" '{"name": "Town", "latitude": 5.5123, "longitude": 6.5987}'
 run online-from-start online "home from ip"
 run offline-then-online offline "home from ip"
 run offline-then-online-weather-name offline "home from omarchy" '{"name": "Town"}'
@@ -76,7 +89,14 @@ run flight-quota online "flight notfound, could not ask"
 run airline-unknown 404 "flight notfound"
 run airline-outage 503 "flight notfound, could not ask"
 run saved-city online "home from manual"
+run saved-city-then-ip online "home from ip"
 run weather-name online "home from omarchy" '{"name": "Town"}'
+run weather-name-unknown online "no home" '{"name": "Nowhere"}'
+run weather-coordinates online "home from omarchy" '{"name": "Town", "latitude": 5.5123, "longitude": 6.5987}'
+run weather-unset online "no home"
+run cleared-while-offline offline "no home"
+run cleared-weather-while-offline offline "no home" '{"name": "Town"}'
+run cleared-home online "no home, nothing to ask"
 run wifi online "home from wifi"
 run wifi-then-city online "home from manual"
 run wifi-then-cancel online "home from ip"

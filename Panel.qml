@@ -147,6 +147,7 @@ Panel {
   function goHome() {
     if (!hasHome) return
     positioned = true
+    homeAwaited = false
     globe.following = false
     flyHome(900)
   }
@@ -367,7 +368,8 @@ Panel {
       if (root.pendingTrack && root.service.flightStatus === "notfound") root.pendingTrack = false
     }
     function onHomeChanged() {
-      if (root.service && root.service.home.source === "wifi" && root.opened) Qt.callLater(root.goHome)
+      if (!root.service || !root.opened || !root.service.hasHome) return
+      if (root.service.home.source === "wifi" || root.homeAwaited) Qt.callLater(root.goHome)
     }
   }
 
@@ -377,15 +379,36 @@ Panel {
     cancelEditingLocation()
   }
 
-  function useWeatherLocation() {
+  // Finding home can take a moment; the globe glides there once it is known.
+  property bool homeAwaited: false
+  function followSource(source) {
     if (!service) return
-    service.clearHome()
+    service.followSource(source)
     cancelEditingLocation()
+    homeAwaited = true
     Qt.callLater(goHome)
   }
 
+  // Back to how the first open looks: the whole Earth, no location.
+  function forgetLocation() {
+    if (!service) return
+    service.clearHome()
+    cancelEditingLocation()
+    homeAwaited = false
+    positioned = false
+    globe.following = false
+    globe.flyTo(0, 0, 6000, 900)
+  }
+
   function sourceLabel() {
-    if (!home || !home.source) return "Looking for your location…"
+    if (!service || !service.homeSource) return "Flightline uses no location until you choose one"
+    if (!hasHome) {
+      if (service.homeSource === "ip") return "Asking where your IP address is…"
+      var name = service.omarchyLocation.name
+      if (!name) return "Omarchy's weather has no location set"
+      var asked = service.omarchyGeocoded
+      return asked && asked.query === name ? "Open-Meteo does not know \"" + name + "\"" : "Looking for " + name + "…"
+    }
     if (home.source === "omarchy") return "From your Omarchy weather location"
     if (home.source === "ip") return "Estimated from your IP address"
     if (home.source === "wifi") {
@@ -826,8 +849,11 @@ Panel {
                 Text {
                   width: parent.width
                   leftPadding: Style.space(6)
+                  textFormat: Text.PlainText
                   text: root.sourceLabel()
                   color: root.dim
+                  wrapMode: Text.WordWrap
+                  maximumLineCount: 2
                   elide: Text.ElideRight
                   font.family: Style.font.family
                   font.pixelSize: Style.font.caption
@@ -912,6 +938,17 @@ Panel {
                   font.family: Style.font.family
                   font.pixelSize: Style.font.caption
                 }
+                // What a choice sends, before it is made.
+                Text {
+                  width: parent.width
+                  visible: root.searchMode === "home"
+                  wrapMode: Text.WordWrap
+                  leftPadding: Style.space(6)
+                  text: "To count the aircraft around it, Flightline sends your location, rounded to about 1 km, to adsb.fi or adsb.lol: once a minute in the background, more often while this panel is open."
+                  color: root.dim
+                  font.family: Style.font.family
+                  font.pixelSize: Style.font.caption
+                }
                 Flow {
                   width: parent.width
                   spacing: Style.space(4)
@@ -923,7 +960,9 @@ Panel {
                     tooltipText: "Experimental: ask BeaconDB where the nearby Wi-Fi networks are"
                     onClicked: if (root.service) root.service.locateWithWifi()
                   }
-                  Button { visible: root.searchMode === "home"; text: "Weather location"; bordered: true; tooltipText: "Follow Omarchy's weather location"; onClicked: root.useWeatherLocation() }
+                  Button { visible: root.searchMode === "home"; text: "Weather location"; bordered: true; tooltipText: "Follow Omarchy's weather location. Open-Meteo looks it up when it is only a name"; onClicked: root.followSource("omarchy") }
+                  Button { visible: root.searchMode === "home"; text: "IP address"; bordered: true; tooltipText: "Ask wttr.in where your IP address is"; onClicked: root.followSource("ip") }
+                  Button { visible: root.searchMode === "home" && root.service && root.service.homeSource !== ""; text: "No location"; bordered: true; tooltipText: "Forget it and stop sending it"; onClicked: root.forgetLocation() }
                   Button { text: "Cancel"; onClicked: { if (root.service) root.service.cancelLocate(); root.cancelEditingLocation() } }
                 }
                 Text {

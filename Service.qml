@@ -8,7 +8,8 @@ import "Model.js" as Model
 // matter how many screens show the pill.
 //
 // Responsibilities:
-//   - resolve the home location (own setting → Omarchy weather location → IP)
+//   - resolve the home location from the source the user chose, and from none
+//     before that
 //   - schedule ADS-B requests for the overhead circle or the panel's view
 //     (docs/ARCHITECTURE.md "Feed scheduling")
 //   - hand each answer to flightline-feed, which turns it into the GPU data
@@ -39,8 +40,8 @@ Item {
     return decodeURIComponent(url.toString().replace(/^file:\/\//, ""))
   }
 
-  // Inline shell.json entry of the bar widget, pushed in by BarWidget.qml. It is
-  // null until then: a saved home may be in it, so no location is looked up yet.
+  // Inline shell.json entry of the bar widget, pushed in by BarWidget.qml; null
+  // until then. The user's choice of a location is in it (see homeSource).
   property var settings: null
   onSettingsChanged: Qt.callLater(lookUpHome)
   function setting(name, fallback) {
@@ -92,37 +93,46 @@ Item {
 
   // ------------------------------------------------------------- location
 
-  // { name, lat, lon, source: "manual" | "wifi" | "omarchy" | "ip" | "", accuracyM }
+  // Where home comes from, always the user's choice: "manual" and "wifi" are
+  // saved with their coordinates, "omarchy" follows Omarchy's weather location
+  // and "ip" estimates it. "" until they choose: then there is no home, no
+  // location is read or looked up, and the closed bar asks the feed for nothing.
+  readonly property string homeSource: {
+    var source = String(setting("homeSource", ""))
+    if (Model.isValidLatLon(savedLat, savedLon)) return source === "wifi" ? "wifi" : "manual"
+    return source === "omarchy" || source === "ip" ? source : ""
+  }
+  readonly property real savedLat: Model.numberOr(setting("homeLat", NaN), NaN)
+  readonly property real savedLon: Model.numberOr(setting("homeLon", NaN), NaN)
+
+  // { name, lat, lon, source: homeSource, or "" without a home, accuracyM }
   readonly property var home: resolveHome()
   readonly property bool hasHome: Model.isValidLatLon(home.lat, home.lon)
   // Changes only when home really moves, not on every settings write.
   readonly property string homeKey: hasHome ? home.lat.toFixed(4) + "," + home.lon.toFixed(4) : ""
   property var omarchyLocation: ({ name: "", lat: NaN, lon: NaN })
-  property var omarchyGeocoded: null   // coordinates for a name-only weather location
+  property var omarchyGeocoded: null   // coordinates for a name-only weather location, NaN when nobody knows it
   property var ipLocation: null
   property int locationFailures: 0       // failed IP lookups in a row while there is no home
 
   function resolveHome() {
-    var lat = Model.numberOr(setting("homeLat", NaN), NaN)
-    var lon = Model.numberOr(setting("homeLon", NaN), NaN)
-    if (Model.isValidLatLon(lat, lon))
-      return { name: String(setting("homeName", "")), lat: lat, lon: lon,
-               source: String(setting("homeSource", "manual")),
-               accuracyM: Model.numberOr(setting("homeAccuracyM", 0), 0) }
+    if (Model.isValidLatLon(savedLat, savedLon))
+      return { name: String(setting("homeName", "")), lat: savedLat, lon: savedLon,
+               source: homeSource, accuracyM: Model.numberOr(setting("homeAccuracyM", 0), 0) }
     var o = omarchyLocation
-    if (Model.isValidLatLon(o.lat, o.lon))
-      return { name: o.name, lat: o.lat, lon: o.lon, source: "omarchy", accuracyM: 0 }
-    if (o.name && omarchyGeocoded && omarchyGeocoded.query === o.name)
-      return { name: o.name, lat: omarchyGeocoded.lat, lon: omarchyGeocoded.lon, source: "omarchy", accuracyM: 0 }
-    if (ipLocation)
-      return { name: ipLocation.name, lat: ipLocation.lat, lon: ipLocation.lon, source: "ip", accuracyM: 0 }
-    return { name: "", lat: NaN, lon: NaN, source: "", accuracyM: 0 }
+    var at = homeSource === "ip" ? ipLocation
+      : homeSource !== "omarchy" ? null
+      : Model.isValidLatLon(o.lat, o.lon) ? o
+      : omarchyGeocoded && omarchyGeocoded.query === o.name ? omarchyGeocoded : null
+    if (!at || !Model.isValidLatLon(at.lat, at.lon)) return { name: "", lat: NaN, lon: NaN, source: "", accuracyM: 0 }
+    return { name: homeSource === "ip" ? at.name : o.name, lat: at.lat, lon: at.lon, source: homeSource, accuracyM: 0 }
   }
 
-  // The weather panel owns this file; Flightline only reads it.
+  // The weather panel owns this file; Flightline only reads it, and only once
+  // the user chose to follow it.
   FileView {
     id: omarchyLocationFile
-    path: Quickshell.env("HOME") + "/.local/state/omarchy/settings/weather.json"
+    path: root.homeSource === "omarchy" ? Quickshell.env("HOME") + "/.local/state/omarchy/settings/weather.json" : ""
     watchChanges: true
     printErrors: false
     onFileChanged: reload()
@@ -132,22 +142,29 @@ Item {
 
   onOmarchyLocationChanged: Qt.callLater(lookUpHome)
 
-  // Looks up a weather location that is only a name; false when there is none to look up.
-  function geocodeOmarchyName() {
-    var o = omarchyLocation
-    if (!o.name || Model.isValidLatLon(o.lat, o.lon)
-        || (omarchyGeocoded && omarchyGeocoded.query === o.name)) return false
-    if (!nameGeocodeProc.running) {
-      nameGeocodeProc.query = o.name
-      nameGeocodeProc.command = curlArgs(geocodeUrl(o.name, 1), 8)
-      nameGeocodeProc.running = true
-    }
-    return true
+  // Asks only the service that the chosen source needs. One source never
+  // stands in for another: each tells somebody else something.
+  function lookUpHome() {
+    if (hasHome) return
+    if (homeSource === "omarchy") geocodeOmarchyName()
+    else if (homeSource === "ip") locateByIp()
   }
 
-  function lookUpHome() {
-    if (settings === null || hasHome) return
-    if (!geocodeOmarchyName()) ensureFallbackLocation()
+  // A weather location can be only a name.
+  function geocodeOmarchyName() {
+    var o = omarchyLocation
+    if (!o.name || nameGeocodeProc.running || (omarchyGeocoded && omarchyGeocoded.query === o.name)) return
+    nameGeocodeProc.query = o.name
+    nameGeocodeProc.command = curlArgs(geocodeUrl(o.name, 1), 8)
+    nameGeocodeProc.running = true
+  }
+
+  // wttr.in places the IP address. Omarchy's weather panel asks
+  // geo.omarchy.org first and falls back to this lookup.
+  function locateByIp() {
+    if (ipProc.running || locationRetryTimer.running) return
+    ipProc.command = curlArgs("https://wttr.in/?format=j1", 15)
+    ipProc.running = true
   }
 
   // The shell often starts before the network is up, so a failed lookup is
@@ -156,18 +173,17 @@ Item {
     id: locationRetryTimer
     onTriggered: root.lookUpHome()
   }
-  onHasHomeChanged: {
+  function retryLookUp() {
+    if (hasHome || locationRetryTimer.running) return
+    locationFailures++
+    locationRetryTimer.interval = Model.backoffMs(locationFailures, Math.random())
+    locationRetryTimer.start()
+  }
+  function resetLookUp() {
     locationFailures = 0
     locationRetryTimer.stop()
   }
-
-  function ensureFallbackLocation() {
-    if (hasHome || ipProc.running || locationRetryTimer.running) return
-    // wttr.in places the IP address. Omarchy's weather panel asks
-    // geo.omarchy.org first and falls back to this lookup.
-    ipProc.command = curlArgs("https://wttr.in/?format=j1", 15)
-    ipProc.running = true
-  }
+  onHasHomeChanged: resetLookUp()
 
   Process {
     id: nameGeocodeProc
@@ -175,10 +191,14 @@ Item {
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
+        // Nothing at all is a request that failed; an answer without a place is final.
+        if (!text) {
+          if (root.homeSource === "omarchy") root.retryLookUp()
+          return
+        }
         var rows = Model.parseGeocoding(text)
-        if (rows.length > 0)
-          root.omarchyGeocoded = { query: nameGeocodeProc.query, lat: rows[0].lat, lon: rows[0].lon }
-        Qt.callLater(root.ensureFallbackLocation)
+        root.omarchyGeocoded = { query: nameGeocodeProc.query, lat: rows.length ? rows[0].lat : NaN, lon: rows.length ? rows[0].lon : NaN }
+        Qt.callLater(root.lookUpHome)       // the name may have changed meanwhile
       }
     }
   }
@@ -190,35 +210,30 @@ Item {
       onStreamFinished: {
         var area = Model.parseWttrArea(text)
         if (area) root.ipLocation = area
-        else if (!root.hasHome) {
-          root.locationFailures++
-          locationRetryTimer.interval = Model.backoffMs(root.locationFailures, Math.random())
-          locationRetryTimer.start()
-        }
+        else if (root.homeSource === "ip") root.retryLookUp()
       }
     }
   }
 
   // Persist a home location on the widget's own shell.json entry. Settings
   // are inline on the entry (shell/README.md "Storage rules"), so this writes
-  // the whole entry back with the location keys replaced.
+  // the whole entry back with the location keys replaced. Without coordinates
+  // only the source is kept.
   function saveHome(name, lat, lon, source, accuracyM) {
     homeSerial++
     var next = {}
     for (var k in settings) if (k !== "id") next[k] = settings[k]
+    delete next.homeName
+    delete next.homeLat
+    delete next.homeLon
+    delete next.homeSource
+    delete next.homeAccuracyM
+    if (source) next.homeSource = source
     if (Model.isValidLatLon(lat, lon)) {
       next.homeName = String(name || "")
       next.homeLat = Math.round(lat * 10000) / 10000
       next.homeLon = Math.round(lon * 10000) / 10000
-      next.homeSource = source
       if (accuracyM > 0) next.homeAccuracyM = Math.round(accuracyM)
-      else delete next.homeAccuracyM
-    } else {
-      delete next.homeName
-      delete next.homeLat
-      delete next.homeLon
-      delete next.homeSource
-      delete next.homeAccuracyM
     }
     // Optimistic local copy so the UI moves before the config round-trip.
     root.settings = next
@@ -226,8 +241,19 @@ Item {
       shell.updateEntryInline(root.pluginId, next)
   }
 
+  // Let "omarchy" or "ip" say where home is from now on.
+  function followSource(source) {
+    resetLookUp()
+    ipLocation = null                       // chosen again: ask again
+    saveHome("", NaN, NaN, source, 0)
+    if (source === "omarchy") omarchyLocationFile.reload()
+  }
+
+  // No location from now on. The view goes too, because it may be home.
   function clearHome() {
+    resetLookUp()
     saveHome("", NaN, NaN, "", 0)
+    view = null
   }
 
   // ------------------------------------------------------------ place search
@@ -841,7 +867,6 @@ Item {
   }
 
   Component.onCompleted: {
-    omarchyLocationFile.reload()
     // The first read can race shell startup; one delayed retry self-corrects.
     startupTimer.start()
     Qt.callLater(schedule)
@@ -851,7 +876,7 @@ Item {
     id: startupTimer
     interval: 1500
     onTriggered: {
-      omarchyLocationFile.reload()
+      if (root.homeSource === "omarchy") omarchyLocationFile.reload()
       root.lookUpHome()
     }
   }

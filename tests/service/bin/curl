@@ -15,6 +15,8 @@ answer=
 case $url in
   https://wttr.in/*)
     answer='{"nearest_area": [{"latitude": "1.5", "longitude": "2.5", "areaName": [{"value": "Area"}]}]}' ;;
+  https://geocoding-api.open-meteo.com/*name=Nowhere*)
+    answer='{"generationtime_ms": 0.5}' ;;
   https://geocoding-api.open-meteo.com/*)
     answer='{"results": [{"name": "Town", "latitude": 3.5, "longitude": 4.5}]}' ;;
   https://opendata.adsb.fi/api/v2/callsign/*)
