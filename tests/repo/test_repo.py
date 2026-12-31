@@ -93,6 +93,33 @@ def uniform_block(path):
     return "\n".join(lines)
 
 
+@unittest.skipUnless(shutil.which("jq"), "jq is not installed")
+class LocateTest(unittest.TestCase):
+    """flightline-locate with a fake nmcli and curl: no request leaves the machine."""
+
+    def locate(self, answer):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            for name, script in {
+                "nmcli": "echo 'AA\\:BB\\:CC\\:DD\\:EE\\:01:Cafe:80:2412 MHz'",
+                "curl": 'while [ $# -gt 1 ]; do [ "$1" != --data ] || printf %s "$2" > "$SENT"; shift; done; printf %s "$ANSWER"',
+            }.items():
+                (tmp / name).write_text(f"#!/bin/sh\n{script}\n")
+                (tmp / name).chmod(0o755)
+            env = {**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}", "SENT": str(tmp / "sent"), "ANSWER": json.dumps(answer)}
+            run = subprocess.run([ROOT / "flightline-locate"], env=env, capture_output=True, text=True)
+            return run.returncode, run.stdout, json.loads((tmp / "sent").read_text())
+
+    def test_the_ip_address_never_stands_in_for_the_networks(self):
+        place = {"location": {"lat": 1.5, "lng": 2.5}, "accuracy": 30}
+        code, out, sent = self.locate(place)
+        self.assertEqual((code, json.loads(out)), (0, place))
+        self.assertIs(sent["considerIp"], False)
+        self.assertIs(sent["fallbacks"]["ipf"], False)
+        self.assertEqual(sent["wifiAccessPoints"][0]["macAddress"], "aa:bb:cc:dd:ee:01")
+        self.assertEqual(self.locate({**place, "fallback": "ipf"})[:2], (4, ""))
+
+
 class ManifestTest(unittest.TestCase):
     def setUp(self):
         self.m = manifest()

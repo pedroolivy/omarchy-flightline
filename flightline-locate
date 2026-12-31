@@ -5,7 +5,9 @@
 # It reads the access points NetworkManager already sees (no scan, no root),
 # drops networks that opted out of location services (SSID ending in _nomap
 # or _optout), and asks BeaconDB — a free, public-domain, Ichnaea-compatible
-# geolocation service — where they are. Nothing is stored or sent elsewhere.
+# geolocation service — where they are. It may not answer from the IP address
+# instead: that is a choice of its own in the panel. Nothing is stored or sent
+# elsewhere.
 #
 # Prints BeaconDB's JSON answer: {"location":{"lat":..,"lng":..},"accuracy":..}
 # Exit codes: 2 no NetworkManager, 3 no usable access points, 4 lookup failed.
@@ -45,7 +47,7 @@ access_points=$(
 payload=$(
   printf '%s\n' "$access_points" | jq -R -s -c '
     split("\n") | map(select(length > 0) | split(" ")) |
-    { considerIp: true,
+    { considerIp: false, fallbacks: { ipf: false, lacf: false },
       wifiAccessPoints: map({ macAddress: .[0], signalStrength: (.[1] | tonumber) }
         + (if (.[2] | tonumber) > 0 then { frequency: (.[2] | tonumber) } else {} end)) }'
 )
@@ -56,6 +58,6 @@ response=$(
     --header 'Content-Type: application/json' --data "$payload" "$endpoint"
 ) || { echo "Location lookup failed" >&2; exit 4; }
 
-printf '%s\n' "$response" | jq -e -c 'select(.location.lat != null and .location.lng != null)
+printf '%s\n' "$response" | jq -e -c 'select(.location.lat != null and .location.lng != null and .fallback == null)
   | { location: { lat: .location.lat, lng: .location.lng }, accuracy: (.accuracy // null) }' \
   || { echo "Location service could not place these networks" >&2; exit 4; }
