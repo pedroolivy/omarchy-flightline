@@ -13,8 +13,8 @@
 Live air traffic around you on a GPU globe, right in the Omarchy bar.
 
 A small plane in the bar counts the aircraft flying near you, once you have
-[chosen a location](#using-it). Click it and a globe opens in your theme's colours with every aircraft the community
-receivers hear around you. Turn the globe to see another place: the traffic is
+[chosen a location](#using-it). Click it and a globe opens in your theme's
+colours with every aircraft the community receivers hear around you. Turn the globe to see another place: the traffic is
 live up to 250 nautical miles (463 km) from the centre of the view, the most
 that the free feeds answer.
 
@@ -39,8 +39,8 @@ omarchy plugin add https://github.com/pedroolivy/omarchy-flightline.git --enable
 ```
 
 The pill appears on the right of the bar. Click it, then **Set your location**:
-Flightline uses no location until you choose one. To open the globe from a key, add to
-`~/.config/hypr/bindings.lua`:
+Flightline uses no location until you choose one. To open the globe from a key,
+add to `~/.config/hypr/bindings.lua`:
 
 ```lua
 o.bind("SUPER + ALT + P", "Flightline", "omarchy-shell shell toggle io.github.pedroolivy.flightline")
