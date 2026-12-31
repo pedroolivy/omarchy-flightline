@@ -179,7 +179,22 @@ Panel {
     function onShownRevChanged() { Qt.callLater(root.fitHomeSpan) }
   }
 
-  onHasHomeChanged: if (hasHome && !positioned && opened) Qt.callLater(firstView)
+  // Home is gone: the choice was taken back, maybe in another monitor's panel,
+  // or another source has not answered yet. A globe left at the old home would
+  // ask the feed about it, so back to how the first open looks, without a glide
+  // that closing the panel could stop half-way.
+  function leaveHome() {
+    positioned = false
+    introPending = false
+    autoSpanNm = 0
+    globe.following = false
+    globe.setView(0, 0, 6000)
+  }
+
+  onHasHomeChanged: {
+    if (!hasHome) Qt.callLater(leaveHome)
+    else if (opened) Qt.callLater(firstView)
+  }
 
   // ------------------------------------------------------------ selection
   // The selection is a hex code: indexes change with every revision. The
@@ -210,6 +225,7 @@ Panel {
   function select(hex) {
     if (hex === selectedHex) return
     selectedHex = hex
+    if (hex) positioned = true
     if (!hex) {
       globe.following = false
       lastSelected = null
@@ -373,19 +389,34 @@ Panel {
 
   function pinView() {
     if (!service) return
+    positioned = true
     service.saveHome("Pinned spot", globe.centerLat, globe.centerLon, "manual", 0)
     cancelEditingLocation()
   }
 
-  function useWeatherLocation() {
+  // Finding home can take a moment; firstView glides there once it is known.
+  function followSource(source) {
     if (!service) return
-    service.clearHome()
+    service.followSource(source)
     cancelEditingLocation()
     Qt.callLater(goHome)
   }
 
+  function forgetLocation() {
+    if (!service) return
+    service.clearHome()
+    cancelEditingLocation()
+  }
+
   function sourceLabel() {
-    if (!home || !home.source) return "Looking for your location…"
+    if (!service || !service.homeSource) return "Flightline uses no location until you choose one"
+    if (!hasHome) {
+      if (service.homeSource === "ip") return "Asking where your IP address is…"
+      var name = service.omarchyLocation.name
+      if (!name) return "Omarchy's weather has no location set"
+      var asked = service.omarchyGeocoded
+      return asked && asked.query === name ? "Open-Meteo does not know \"" + name + "\"" : "Looking for " + name + "…"
+    }
     if (home.source === "omarchy") return "From your Omarchy weather location"
     if (home.source === "ip") return "Estimated from your IP address"
     if (home.source === "wifi") {
@@ -826,8 +857,11 @@ Panel {
                 Text {
                   width: parent.width
                   leftPadding: Style.space(6)
+                  textFormat: Text.PlainText
                   text: root.sourceLabel()
                   color: root.dim
+                  wrapMode: Text.WordWrap
+                  maximumLineCount: 2
                   elide: Text.ElideRight
                   font.family: Style.font.family
                   font.pixelSize: Style.font.caption
@@ -912,6 +946,17 @@ Panel {
                   font.family: Style.font.family
                   font.pixelSize: Style.font.caption
                 }
+                // What a choice sends, before it is made.
+                Text {
+                  width: parent.width
+                  visible: root.searchMode === "home"
+                  wrapMode: Text.WordWrap
+                  leftPadding: Style.space(6)
+                  text: "To count the aircraft around it, Flightline sends your location, rounded to about 1 km, to adsb.fi or adsb.lol: once a minute in the background, more often while this panel is open."
+                  color: root.dim
+                  font.family: Style.font.family
+                  font.pixelSize: Style.font.caption
+                }
                 Flow {
                   width: parent.width
                   spacing: Style.space(4)
@@ -923,7 +968,9 @@ Panel {
                     tooltipText: "Experimental: ask BeaconDB where the nearby Wi-Fi networks are"
                     onClicked: if (root.service) root.service.locateWithWifi()
                   }
-                  Button { visible: root.searchMode === "home"; text: "Weather location"; bordered: true; tooltipText: "Follow Omarchy's weather location"; onClicked: root.useWeatherLocation() }
+                  Button { visible: root.searchMode === "home"; text: "Weather location"; bordered: true; tooltipText: "Follow Omarchy's weather location. Open-Meteo looks it up when it is only a name"; onClicked: root.followSource("omarchy") }
+                  Button { visible: root.searchMode === "home"; text: "IP address"; bordered: true; tooltipText: "Ask wttr.in where your IP address is"; onClicked: root.followSource("ip") }
+                  Button { visible: root.searchMode === "home" && root.service && root.service.homeSource !== ""; text: "No location"; bordered: true; tooltipText: "Forget it and stop sending it"; onClicked: root.forgetLocation() }
                   Button { text: "Cancel"; onClicked: { if (root.service) root.service.cancelLocate(); root.cancelEditingLocation() } }
                 }
                 Text {

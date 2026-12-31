@@ -171,9 +171,12 @@ var SOURCE_HOSTS = { "adsb.lol": "api.adsb.lol", "adsb.fi": "opendata.adsb.fi" }
 var REGION_MIN_NM = 50
 var REGION_MARGIN = 1.15             // asked for / in view: room to pan before the next request
 
+// Two decimals, about 1 km: the centre is often home, and a feed needs no more
+// than the neighbourhood. The circle is off by 0.8 km at most, which nobody
+// notices in a count.
 function feedUrl(source, lat, lon, radiusNm) {
-  var la = clamp(lat, -90, 90).toFixed(4)
-  var lo = wrapLon(lon).toFixed(4)
+  var la = clamp(lat, -90, 90).toFixed(2)
+  var lo = wrapLon(lon).toFixed(2)
   var nm = Math.round(clamp(radiusNm, 1, MAX_RADIUS_NM))
   if (source === "adsb.lol") return "https://api.adsb.lol/v2/point/" + la + "/" + lo + "/" + nm
   return "https://opendata.adsb.fi/api/v3/lat/" + la + "/lon/" + lo + "/dist/" + nm

@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "id": "io.github.pedroolivy.flightline",
   "name": "Flightline",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "author": "Pedro S. Oliveira",
   "license": "MIT",
-  "description": "Live air traffic around you on a GPU globe that follows your Omarchy theme: shaded relief, sea-floor depth, sunlight and trails. Counts the aircraft over your weather location, shows up to 250 nautical miles around wherever you look, follows any flight with its route and ETA, and shows what is in your sky, Sun, Moon and planets included.",
+  "description": "Live air traffic around you on a GPU globe that follows your Omarchy theme: shaded relief, sea-floor depth, sunlight and trails. Counts the aircraft around the location you choose, shows up to 250 nautical miles around wherever you look, follows any flight with its route and ETA, and shows what is in your sky, Sun, Moon and planets included.",
   "homepage": "https://github.com/pedroolivy/omarchy-flightline",
   "repository": "https://github.com/pedroolivy/omarchy-flightline",
   "keywords": [

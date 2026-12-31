@@ -76,9 +76,9 @@ test("slerp ends on both endpoints and crosses the antimeridian", () => {
 
 test("feed urls are clamped and well formed", () => {
   assert.equal(M.feedUrl("adsb.fi", -23.55051, -46.63331, 300),
-    "https://opendata.adsb.fi/api/v3/lat/-23.5505/lon/-46.6333/dist/250")
-  assert.equal(M.feedUrl("adsb.lol", 1, 2, 0), "https://api.adsb.lol/v2/point/1.0000/2.0000/1")
-  assert.equal(M.feedUrl("adsb.lol", -23.7, -226.12, 99999), "https://api.adsb.lol/v2/point/-23.7000/133.8800/250")
+    "https://opendata.adsb.fi/api/v3/lat/-23.55/lon/-46.63/dist/250")
+  assert.equal(M.feedUrl("adsb.lol", 1, 2, 0), "https://api.adsb.lol/v2/point/1.00/2.00/1")
+  assert.equal(M.feedUrl("adsb.lol", -23.7, -226.12, 99999), "https://api.adsb.lol/v2/point/-23.70/133.88/250")
   assert.equal(M.urlHost("https://api.adsb.lol/v2/point/0/0/1"), "api.adsb.lol")
   assert.equal(M.urlHost("https://API.adsbdb.com:443/v0/x"), "api.adsbdb.com")
   assert.equal(M.urlHost("nonsense"), "")
@@ -359,7 +359,7 @@ test("feed queries per mode", () => {
 })
 
 test("no source is ever asked for more than 250 NM, however far the view reaches", () => {
-  const asked = /^https:\/\/(api\.adsb\.lol\/v2\/point\/|opendata\.adsb\.fi\/api\/v3\/lat\/)51\.4700\/(lon\/)?-0\.4500\/(dist\/)?(\d+)$/
+  const asked = /^https:\/\/(api\.adsb\.lol\/v2\/point\/|opendata\.adsb\.fi\/api\/v3\/lat\/)51\.47\/(lon\/)?-0\.45\/(dist\/)?(\d+)$/
   for (const preferred of ["adsb.lol", "adsb.fi"])
     for (const open of [true, false])
       for (const radiusNm of [1, 50, 200, 218, 250, 251, 1500, 1501, 3000, 5404, 10800, Infinity]) {
@@ -446,7 +446,7 @@ test("planFetch: fresh covering data waits for the cadence", () => {
   assert.equal(first.source, "adsb.lol")
   assert.equal(first.atMs, 100000, "nothing yet: now")
   assert.equal(first.covered, false)
-  assert.equal(first.url, "https://api.adsb.lol/v2/point/-23.7000/133.8800/100")
+  assert.equal(first.url, "https://api.adsb.lol/v2/point/-23.70/133.88/100")
   assert.equal(first.host, "api.adsb.lol")
   const later = M.planFetch({ ...base, lastQuery: query, lastSuccessMs: 90000, lastAttemptMs: 89000 })
   assert.equal(later.covered, true)
@@ -486,7 +486,7 @@ test("planFetch: host spacing, backoff and the adsb.fi fallback", () => {
   const fb = M.planFetch({ ...s, health: h, hostLastMs: { "opendata.adsb.fi": 99500 } })
   assert.equal(fb.source, "adsb.fi")
   assert.equal(fb.atMs, 102500)
-  assert.equal(fb.url, "https://opendata.adsb.fi/api/v3/lat/-23.7000/lon/133.8800/dist/250")
+  assert.equal(fb.url, "https://opendata.adsb.fi/api/v3/lat/-23.70/lon/133.88/dist/250")
   // Once adsb.fi answered that circle, it is covered and waits for the cadence
   // instead of hammering the fallback every few seconds.
   const after = M.planFetch({ ...s, nowMs: 103000, health: h, hostLastMs: { "opendata.adsb.fi": 102500 },
@@ -820,7 +820,7 @@ test("feedSource: adsb.fi first when preferred, adsb.lol as its fallback", () =>
   const query = M.feedQuery("home", null, ASP, 100)
   const plan = M.planFetch({ nowMs: 1000, mode: "home", query, cadenceMs: 60000,
                              health: healthy(), hostLastMs: {}, preferred: "adsb.fi" })
-  assert.equal(plan.url, "https://opendata.adsb.fi/api/v3/lat/-23.7000/lon/133.8800/dist/100")
+  assert.equal(plan.url, "https://opendata.adsb.fi/api/v3/lat/-23.70/lon/133.88/dist/100")
 })
 
 // ------------------------------------------------------ on/off settings

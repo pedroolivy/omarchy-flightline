@@ -230,17 +230,27 @@ Every on/off setting takes a boolean or the string "true" or
 does not pause while the screen is locked (no cheap signal for third-party
 plugins).
 
-Home is the widget's own setting, else Omarchy's weather location (geocoded
-when it is only a name), else an IP lookup at wttr.in. The shell often starts
-before the network is up, so while there is no home a failed lookup is retried
-with the same backoff (5 s → 120 s, jitter), the geocoding before the IP lookup.
-The IP lookup runs only when the geocoding gave no answer. Nothing is looked up
-before the bar widget has handed over its settings (`settings` is `null` until
-then): a saved home is in them, and it needs no lookup.
+Home comes from the source the user chose, `homeSource` in the widget's entry:
+`manual` and `wifi` are saved with their coordinates, `omarchy` follows
+Omarchy's weather location (geocoded when it is only a name), `ip` asks wttr.in.
+Without a choice there is no home: `weather.json` is not read, nothing is looked
+up, and the closed panel asks the feed for nothing. Versions before 2.3.0
+followed the weather location and then the IP address on their own; an entry
+that they left without a saved home counts as no choice. One source never stands
+in for another. When home goes, so does everything that may still point at it:
+the service's `view`, and the camera of every monitor's panel, which jumps back
+to the whole Earth (`Panel.leaveHome`). The shell often starts before the network is up, so a failed
+lookup is retried with the same backoff (5 s → 120 s, jitter); a name that
+Open-Meteo does not know is not asked again. Feed requests carry their centre
+rounded to 2 decimals (`Model.feedUrl`), so at most 0.8 km at the edge of a
+circle goes unasked; the count itself uses the exact home, on this machine.
 
 ## Service API (what Panel/BarWidget/GlobeView may use)
 
-Properties: `home {name, lat, lon, source, accuracyM}`, `hasHome`, `units`,
+Properties: `home {name, lat, lon, source, accuracyM}`, `hasHome`, `homeSource`
+(""|manual|wifi|omarchy|ip, the choice, also while it has given no home yet),
+`omarchyLocation` and `omarchyGeocoded` (what is known about the followed weather
+location), `units`,
 `nearbyRadiusNm`, `feedSource`, `panelOpen` (true while any
 panel reported itself open through `setPanelOpen`), `status` (idle|loading|ok|error),
 `errorText`, `activeSource`, `mode` (home|region), `trafficPath` (file
@@ -274,7 +284,7 @@ alt, gs, trk, t, vr, sq, cat, flags}` from meta, `routeFor(callsign)`
 (async, fills `routes`), `routePlausible(route, lat, lon)` (aircraft within
 max(150 km, 15 % of route length) of the great circle), `searchPlaces(text)`,
 `findFlight(text)`, `saveHome(name, lat, lon, source, accuracyM)`,
-`clearHome()`, `locateWithWifi()`, `cancelLocate()` (the Wi-Fi answer still to
+`followSource("omarchy"|"ip")`, `clearHome()` (no location from now on), `locateWithWifi()`, `cancelLocate()` (the Wi-Fi answer still to
 come is dropped; saving a home in the meantime drops it too).
 
 Routes come from adsbdb `GET /v0/callsign/{CS}` (origin/destination with

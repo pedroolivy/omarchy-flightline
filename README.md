@@ -12,9 +12,9 @@
 
 Live air traffic around you on a GPU globe, right in the Omarchy bar.
 
-A small plane in the bar counts the aircraft flying near you. Click it and a
-globe opens in your theme's colours with every aircraft the community
-receivers hear around you. Turn the globe to see another place: the traffic is
+A small plane in the bar counts the aircraft flying near you, once you have
+[chosen a location](#using-it). Click it and a globe opens in your theme's
+colours with every aircraft the community receivers hear around you. Turn the globe to see another place: the traffic is
 live up to 250 nautical miles (463 km) from the centre of the view, the most
 that the free feeds answer.
 
@@ -38,8 +38,9 @@ that the free feeds answer.
 omarchy plugin add https://github.com/pedroolivy/omarchy-flightline.git --enable
 ```
 
-The pill appears on the right of the bar. To open the globe from a key, add to
-`~/.config/hypr/bindings.lua`:
+The pill appears on the right of the bar. Click it, then **Set your location**:
+Flightline uses no location until you choose one. To open the globe from a key,
+add to `~/.config/hypr/bindings.lua`:
 
 ```lua
 o.bind("SUPER + ALT + P", "Flightline", "omarchy-shell shell toggle io.github.pedroolivy.flightline")
@@ -67,9 +68,11 @@ This removes the plugin and its bar entry. The only other files live in
 | `1` / `2` | Globe / Look up |
 | `Esc` | Stop following → deselect → close |
 
-**Location:** a city you set in the panel, else your Omarchy weather location,
-else an estimate from your IP. An experimental Wi-Fi lookup runs only when
-you press its button.
+**Location:** you choose where it comes from under "Set your location": a city,
+the view on the globe, your Omarchy weather location, an estimate from your IP
+address, or an experimental Wi-Fi lookup. "No location" takes the choice back.
+Without one the pill shows no count, and Flightline sends nothing while its
+panel is closed.
 
 ## Settings
 
@@ -92,18 +95,20 @@ Positions come from community ADS-B networks ([adsb.lol](https://adsb.lol)
 and [adsb.fi](https://adsb.fi)), so coverage is thin in some regions. In the
 table, "the feed" is adsb.fi while the panel is closed and adsb.lol while it is
 open, unless you set `feedSource`. When one of the two fails, the other one gets
-the same requests.
+the same requests. Your location goes to none of them until you choose one:
+before that, an open panel asks for the traffic at the centre of the globe,
+which is 0° N, 0° E until you turn it.
 
 | Service | What it gets | When |
 |---------|--------------|------|
-| The feed | Your home location, to 4 decimals (about 11 m), and the bar radius | About once a minute while the panel is closed |
-| The feed | The centre of the view and its radius, 250 nautical miles at most. The view starts at your home, and Look up always asks around your home | About every 15 seconds while the panel is open, and when you move the globe |
+| The feed | The location you chose, to 2 decimals (about 1 km), and the bar radius | About once a minute while the panel is closed |
+| The feed | The centre of the view, to 2 decimals, and its radius, 250 nautical miles at most. The view starts at the location you chose, and Look up always asks around it | About every 15 seconds while the panel is open, and when you move the globe |
 | adsb.fi | The callsign, registration or hex | When you search for a flight |
 | [adsbdb](https://www.adsbdb.com) | The callsigns of the aircraft you select and of the closest three in the panel's list, for their routes. The airline code of a flight number such as LA 3054 | While the panel is open |
 | [Open-Meteo](https://open-meteo.com) | The text in the search box, also when it is a flight | While you type |
-| Open-Meteo | The name of your Omarchy weather location | When that location has a name but no coordinates |
-| [wttr.in](https://wttr.in) | Only your IP address, to estimate where you are | While no location is known: you saved none, and Omarchy's weather settings have none or one whose name could not be looked up |
-| [BeaconDB](https://beacondb.net) | The hardware addresses, signal strengths and frequencies of up to 40 Wi-Fi access points nearby. Network names are not sent, and networks named `…_nomap` or `…_optout` are left out | When you press the Wi-Fi button |
+| Open-Meteo | The name of your Omarchy weather location | When you chose that location and it has a name but no coordinates |
+| [wttr.in](https://wttr.in) | Only your IP address, to estimate where you are | When you chose "IP address", and at each start after that |
+| [BeaconDB](https://beacondb.net) | The hardware addresses, signal strengths and frequencies of up to 40 Wi-Fi access points nearby. Network names are not sent, and networks named `…_nomap` or `…_optout` are left out. It is asked not to answer from your IP address | When you press the Wi-Fi button |
 
 Every service also sees your IP address and the user agent
 `Flightline/<version>`. Nothing is stored beyond your `shell.json` entry and
